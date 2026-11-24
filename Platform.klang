@@ -5,11 +5,20 @@ Call SDL_Init(flags.whlU) > tog <SDL3>
 Call SDL_GetError() > text <SDL3>
 Call SDL_CreateWindow(title.text, w.whl, h.whl, flags.whlSFU) > Raw[byt] <SDL3>
 Call SDL_PollEvent(event.Raw[whlU]) > tog <SDL3>
-Call SDL_Delay(ms.whlU) <SDL3> 
 Call SDL_DestroyWindow(window.Raw[byt]) <SDL3>
 Call SDL_Quit() <SDL3>
 Call malloc(size.whlSFU) > Raw[byt] <c>
 Call free(p.Raw[byt]) <c>
+** SDL GPU functions
+Call SDL_CreateGPUDevice(formats.whlU, debug.tog, name.Raw[byt]) > Raw[byt] <SDL3>
+Call SDL_ClaimWindowForGPUDevice(device.Raw[byt], window.Raw[byt]) > tog <SDL3>
+Call SDL_AcquireGPUCommandBuffer(device.Raw[byt]) > Raw[byt] <SDL3>
+Call SDL_WaitAndAcquireGPUSwapchainTexture(cmd.Raw[byt], window.Raw[byt], texture.Raw[byt], w.Raw[byt], h.Raw[byt]) > tog <SDL3>
+Call SDL_BeginGPURenderPass(cmd.Raw[byt], targets.Ref[ColorTarget], count.whlU, depth.Raw[byt]) > Raw[byt] <SDL3>
+Call SDL_EndGPURenderPass(pass.Raw[byt]) <SDL3>
+Call SDL_SubmitGPUCommandBuffer(cmd.Raw[byt]) > tog <SDL3>
+Call SDL_ReleaseWindowFromGPUDevice(device.Raw[byt], window.Raw[byt]) <SDL3>
+Call SDL_DestroyGPUDevice(device.Raw[byt]) <SDL3>
 
 ** SDL3's numbers, from it's headers 
 InitVideo = 32
@@ -17,9 +26,19 @@ WindowResizable = 32
 EventQuit = 256
 EventKeyDown = 768
 ScanEscape = 41
+ShaderMetal = 16
+LoadClear = 1
+StoreKeep = 0
+
+** where a render pass draws, and what color it clears to first (64 bytes)
+ColorTarget = Texture.whlSFU and Mip.whlU and Layer.whlU and 
+R.dec and G.dec and B.dec and A.dec and 
+Load.whl and Store.whl and Resolve.whlSFU and 
+ResolveMip.whlU and ResolveLayer.whlU and Cycle.tog and 
+CycleResolve.tog and Pad1.byt and Pad2.byt [[C]]
 
 ** The window, and the 128 bytes SDL writes each event into 
-.Platform = Window.Raw[byt] and Events.Raw[byt] [[private]] { }
+.Platform = Window.Raw[byt] and Events.Raw[byt] and Device.Raw[byt] and Swap.Raw[byt] [[private]] { }
 on[StartPlatform](title.text, w.whl, h.whl) > tog{
     [[trust]] {
         if not [!SDL_Init(whlU {{InitVideo}})] {
@@ -31,7 +50,17 @@ on[StartPlatform](title.text, w.whl, h.whl) > tog{
             [!show("No Window: {[!SDL_GetError]}")]
             false > Return
         }
+        [!SDL_CreateGPUDevice(whlU {{ShaderMetal}}, true, none)] > .Platform.Device
+        if .Platform.Device(0) {
+            [!show("No GPU: {[!SDL_GetError]}")]
+            false > Return
+        }
+        if not [!SDL_ClaimWindowForGPUDevice(.Platform.Device, .Platform.Window)] {
+            [!show("The GPU can't draw in the window: {[!SDL_GetError]}")]
+            false > Return
+        }
         [!malloc(whlSFU {{128}})] > .Platform.Events
+        [!malloc(whlSFU {{8}})] > .Platform.Swap
     }
     true > Return
 }
@@ -47,12 +76,32 @@ on[PollPlatform] > tog {
             if kind(EventKeyDown) and event{7}(ScanEscape) {
                 false > open }
             }
-            [!SDL_Delay(whlU {{16}})]
         }
         open > Return
     }
+
+** One Frame: the window cleared to a color through the gpu, then shown 
+on[ClearFrame](r.dec, g.dec, b.dec) {
+    [[trust]] {
+        [!SDL_AcquireGPUCommandBuffer(.Platform.Device)] > cmd
+        if cmd(0) { Return }
+        [!viewAs_.Platform.Swap(whlSFU)] > swap
+        if [!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, .Platform.Window, .Platform.Swap, none, none)] and not swap{1}(0) {
+            ColorTarget { Texture{{swap{1}}} R{{r}} G{{g}} B{{b}} A{{1.0}} Load{{LoadClear}} Store{{StoreKeep}} } > target
+            [!SDL_BeginGPURenderPass(cmd, target, whlU {{1}}, none)] > pass
+            [!SDL_EndGPURenderPass(pass)]
+        }
+        [!SDL_SubmitGPUCommandBuffer(cmd)] > sent
+
+    }
+}
+
+
     on[StopPlatform] {
         [[trust]] {
+            [!SDL_ReleaseWindowFromGPUDevice(.Platform.Device, .Platform.Window)]
+            [!SDL_DestroyGPUDevice(.Platform.Device)]
+            [!free(.Platform.Swap)]
             [!free(.Platform.Events)]
             [!SDL_DestroyWindow(.Platform.Window)]
             [!SDL_Quit]
