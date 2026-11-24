@@ -1,0 +1,3 @@
+** Project.klang: what key run and key build make
+Name = "KLEngine"
+Start = "Main.klang"

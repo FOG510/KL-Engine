@@ -1,0 +1,7 @@
+** Main.klang: KLEngine
+Use.Platform
+
+if [!StartPlatform("KLEngine", 1280, 720)] {
+    while [!PollPlatform] { }
+    [!StopPlatform]
+}

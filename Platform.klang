@@ -1,0 +1,60 @@
+** this is the only file that talks to SDL3
+
+** SDL3's functions 
+Call SDL_Init(flags.whlU) > tog <SDL3>
+Call SDL_GetError() > text <SDL3>
+Call SDL_CreateWindow(title.text, w.whl, h.whl, flags.whlSFU) > Raw[byt] <SDL3>
+Call SDL_PollEvent(event.Raw[whlU]) > tog <SDL3>
+Call SDL_Delay(ms.whlU) <SDL3> 
+Call SDL_DestroyWindow(window.Raw[byt]) <SDL3>
+Call SDL_Quit() <SDL3>
+Call malloc(size.whlSFU) > Raw[byt] <c>
+Call free(p.Raw[byt]) <c>
+
+** SDL3's numbers, from it's headers 
+InitVideo = 32
+WindowResizable = 32
+EventQuit = 256
+EventKeyDown = 768
+ScanEscape = 41
+
+** The window, and the 128 bytes SDL writes each event into 
+.Platform = Window.Raw[byt] and Events.Raw[byt] [[private]] { }
+on[StartPlatform](title.text, w.whl, h.whl) > tog{
+    [[trust]] {
+        if not [!SDL_Init(whlU {{InitVideo}})] {
+            [!show("SDL didn't start: {[!SDL_GetError]}")]
+            false > Return
+        }
+        [!SDL_CreateWindow(title, w, h, whlSFU {{WindowResizable}})] > .Platform.Window
+        if .Platform.Window(0) {
+            [!show("No Window: {[!SDL_GetError]}")]
+            false > Return
+        }
+        [!malloc(whlSFU {{128}})] > .Platform.Events
+    }
+    true > Return
+}
+
+** Reads what happened since the last frame. false when it's time to quit
+on[PollPlatform] > tog {
+    true > open
+    [[trust]] {
+        [!viewAs_.Platform.Events(whlU)] > event 
+        while [!SDL_PollEvent(event)] {
+            event{1} > kind 
+            if kind(EventQuit) { false > open }
+            if kind(EventKeyDown) and event{7}(ScanEscape) {
+                false > open }
+            }
+            [!SDL_Delay(whlU {{16}})]
+        }
+        open > Return
+    }
+    on[StopPlatform] {
+        [[trust]] {
+            [!free(.Platform.Events)]
+            [!SDL_DestroyWindow(.Platform.Window)]
+            [!SDL_Quit]
+        }
+}

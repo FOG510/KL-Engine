@@ -1,0 +1,7 @@
+# what KeyLang builds
+build/
+Main
+Main.s
+Main.o
+Main.cpp
+*.o
