@@ -2,8 +2,10 @@
 Use.Platform
 
 if [!StartPlatform("KLEngine", 1280, 720)] {
-    while [!PollPlatform] {
-        [!ClearFrame(0.1, 0.1, 0.2)]
+    if [!StartDrawing("Shaders/Triangle.metal")] {       
+        while [!PollPlatform] {
+            [!DrawFrame(0.1, 0.1, 0.2)]
+        }
      }
     [!StopPlatform]
 }

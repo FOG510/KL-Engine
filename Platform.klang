@@ -8,6 +8,9 @@ Call SDL_PollEvent(event.Raw[whlU]) > tog <SDL3>
 Call SDL_DestroyWindow(window.Raw[byt]) <SDL3>
 Call SDL_Quit() <SDL3>
 Call malloc(size.whlSFU) > Raw[byt] <c>
+Call calloc(count.whlSFU, size.whlSFU) > Raw[byt] <c>
+Call strdup(t.text) > Raw[byt] <c>
+Call strlen(t.text) > whlSFU <c>
 Call free(p.Raw[byt]) <c>
 ** SDL GPU functions
 Call SDL_CreateGPUDevice(formats.whlU, debug.tog, name.Raw[byt]) > Raw[byt] <SDL3>
@@ -19,6 +22,14 @@ Call SDL_EndGPURenderPass(pass.Raw[byt]) <SDL3>
 Call SDL_SubmitGPUCommandBuffer(cmd.Raw[byt]) > tog <SDL3>
 Call SDL_ReleaseWindowFromGPUDevice(device.Raw[byt], window.Raw[byt]) <SDL3>
 Call SDL_DestroyGPUDevice(device.Raw[byt]) <SDL3>
+** SDL shader and pipeline functions
+Call SDL_CreateGPUShader(device.Raw[byt], info.Ref[ShaderInfo]) > Raw[byt] <SDL3>
+Call SDL_ReleaseGPUShader(device.Raw[byt], shader.Raw[byt]) <SDL3>
+Call SDL_GetGPUSwapchainTextureFormat(device.Raw[byt], window.Raw[byt]) > whl <SDL3>
+Call SDL_ReleaseGPUGraphicsPipeline(device.Raw[byt], pipeline.Raw[byt]) <SDL3>
+Call SDL_BindGPUGraphicsPipeline(pass.Raw[byt], pipeline.Raw[byt]) <SDL3>
+Call SDL_DrawGPUPrimitives(pass.Raw[byt], vertices.whlU, instances.whlU, firstVertex.whlU, firstInstance.whlU) <SDL3>
+Call SDL_CreateGPUGraphicsPipeline(device.Raw[byt], info.Ref[PipelineInfo]) > Raw[byt] <SDL3>
 
 ** SDL3's numbers, from it's headers 
 InitVideo = 32
@@ -29,6 +40,8 @@ ScanEscape = 41
 ShaderMetal = 16
 LoadClear = 1
 StoreKeep = 0
+StageVertex = 0
+StageFragment = 1
 
 ** where a render pass draws, and what color it clears to first (64 bytes)
 ColorTarget = Texture.whlSFU and Mip.whlU and Layer.whlU and 
@@ -37,8 +50,25 @@ Load.whl and Store.whl and Resolve.whlSFU and
 ResolveMip.whlU and ResolveLayer.whlU and Cycle.tog and 
 CycleResolve.tog and Pad1.byt and Pad2.byt [[C]]
 
+** SDL_GPUShaderCreateInfo: one shaders code, which function in it to start at, and what it uses (56 bytes)
+ShaderInfo = CodeSize.whlSFU and Code.Raw[byt] and Entry.Raw[byt] and Format.whlU and Stage.whl
+and Samplers.whlU and StorageTextures.whlU and StorageBuffers.whlU and UniformBuffers.whlU
+and Props.whlU [[C]] [[private]]
+
+** SDL_GraphicsPipelineCreateInfo: how the GPU draws (168 bytes in all)
+VertexInput = Buffers.Raw[byt] and BufferCount.whlU and Attributes.Raw[byt] and AttributeCount.whlU [[C]] [[private]]
+Rasterizer = Fill.whl and Cull.whl and Font.whl and BiasConstant.dec and BiasClamp.dec and BiasSlope.dec 
+and UseBias.tog and UseClip.tog and Pad1.byt and Pad2.byt [[C]]
+Multisample = Samples.whl and Mask.whlU and UseMask.tog and AlphaToCoverage.tog and Pad1.byt and Pad2.byt [[C]]
+StencilOps = Fail.whl and Pass.whl and DepthFail.whl and Compare.whl [[C]]
+DepthStencil = Compare.whl and Back.StencilOps and Front.StencilOps and CompareMask.byt and WriteMask.byt
+and DepthTest.tog and DepthWrite.tog and StencilTest.tog and Pad1.byt and Pad2.byt and Pad3.byt [[C]]
+TargetInfo = Colors.Raw[byt] and ColorCount.whlU and DepthFormat.whl and HasDepth.tog and Pad1.byt and Pad2.byt and Pad3.byt [[C]] [[private]]
+PipelineInfo = VertexShader.Raw[byt] and FragmentShader.Raw[byt] and Input.VertexInput and Primitive.whl and Raster.Rasterizer and Samples.Multisample and Depth.DepthStencil
+and Targets.TargetInfo and Props.whlU [[C]] [[private]]
+
 ** The window, and the 128 bytes SDL writes each event into 
-.Platform = Window.Raw[byt] and Events.Raw[byt] and Device.Raw[byt] and Swap.Raw[byt] [[private]] { }
+.Platform = Window.Raw[byt] and Events.Raw[byt] and Device.Raw[byt] and Swap.Raw[byt] and Pipeline.Raw[byt] [[private]] { }
 on[StartPlatform](title.text, w.whl, h.whl) > tog{
     [[trust]] {
         if not [!SDL_Init(whlU {{InitVideo}})] {
@@ -80,8 +110,53 @@ on[PollPlatform] > tog {
         open > Return
     }
 
-** One Frame: the window cleared to a color through the gpu, then shown 
-on[ClearFrame](r.dec, g.dec, b.dec) {
+    ** reads the shaders from metal file and makes the pipeline: how the GPU draws a triangle 
+    on[StartDrawing](shaderFile.text) > tog {
+        [!read_File(shaderFile)] > src else(why) {
+            [!show("Can't read {shaderFile}: {why}")]
+            false > Return
+        }
+        [[trust]] {
+            ** the shader code and the names of its two functions, as C text
+            [!strdup(src)] > code
+            [!strdup("vmain")] > vmain
+            [!strdup("fmain")] > fmain
+            ShaderInfo { CodeSize {{[!strlen(src)]}} Code{{code}} Entry{{vmain}} Format{{whlU {{ShaderMetal}}}} Stage{{StageVertex}} } > vinfo
+            ShaderInfo { CodeSize {{[!strlen(src)]}} Code{{code}} Entry{{fmain}} Format{{whlU {{ShaderMetal}}}} Stage{{StageFragment}} } > finfo
+            [!SDL_CreateGPUShader(.Platform.Device, vinfo)] > vshader
+            [!SDL_CreateGPUShader(.Platform.Device, finfo)] > fshader
+            [!free(code)]
+            [!free(vmain)]
+            [!free(fmain)]
+            if vshader(0) or fshader(0) {
+                [!show("A shader didn't build: {[!SDL_GetError]}")]
+                false > Return
+            }
+
+            ** one color target, in the window's own format 
+            [!calloc(whlSFU {{1}}, whlSFU {{32}})] > colorBytes
+            [!viewAs_colorBytes(whl)] > color
+            [!SDL_GetGPUSwapchainTextureFormat(.Platform.Device, .Platform.Window)] > color{1}
+
+            PipelineInfo {
+                VertexShader{{vshader}}
+                FragmentShader{{fshader}}
+                Targets{{TargetInfo { Colors{{colorBytes}} ColorCount{{whlU {{1}}}} }}}
+            } > info
+            [!SDL_CreateGPUGraphicsPipeline(.Platform.Device, info)] > .Platform.Pipeline
+            [!free(colorBytes)]
+            [!SDL_ReleaseGPUShader(.Platform.Device, vshader)]
+            [!SDL_ReleaseGPUShader(.Platform.Device, fshader)]
+            if .Platform.Pipeline(0) {
+                [!show("No pipeline: {[!SDL_GetError]}")]
+                false > Return
+            }
+        }
+        true > Return
+    }
+
+** One Frame: the window cleared to a color, the triangle drawn, then shown
+on[DrawFrame](r.dec, g.dec, b.dec) {
     [[trust]] {
         [!SDL_AcquireGPUCommandBuffer(.Platform.Device)] > cmd
         if cmd(0) { Return }
@@ -89,6 +164,10 @@ on[ClearFrame](r.dec, g.dec, b.dec) {
         if [!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, .Platform.Window, .Platform.Swap, none, none)] and not swap{1}(0) {
             ColorTarget { Texture{{swap{1}}} R{{r}} G{{g}} B{{b}} A{{1.0}} Load{{LoadClear}} Store{{StoreKeep}} } > target
             [!SDL_BeginGPURenderPass(cmd, target, whlU {{1}}, none)] > pass
+            if not .Platform.Pipeline(0) {
+                [!SDL_BindGPUGraphicsPipeline(pass, .Platform.Pipeline)]
+                [!SDL_DrawGPUPrimitives(pass, whlU {{3}}, whlU {{1}}, whlU {{0}}, whlU {{0}})]
+            }
             [!SDL_EndGPURenderPass(pass)]
         }
         [!SDL_SubmitGPUCommandBuffer(cmd)] > sent
@@ -99,6 +178,9 @@ on[ClearFrame](r.dec, g.dec, b.dec) {
 
     on[StopPlatform] {
         [[trust]] {
+            if not .Platform.Pipeline(0) {
+                [!SDL_ReleaseGPUGraphicsPipeline(.Platform.Device, .Platform.Pipeline)]
+            }
             [!SDL_ReleaseWindowFromGPUDevice(.Platform.Device, .Platform.Window)]
             [!SDL_DestroyGPUDevice(.Platform.Device)]
             [!free(.Platform.Swap)]
