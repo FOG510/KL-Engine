@@ -1,10 +1,18 @@
 ** Main.klang: KLEngine
 Use.Platform
 
+** the triangle's corners: where each one is, and its color
+List[Vertex] > corners
+Vertex { Pos{{-0.5, -0.5, 0.0}} Col{{1.0, 0.0, 0.0}} } > corners
+Vertex { Pos{{ 0.5, -0.5, 0.0}} Col{{0.0, 1.0, 0.0}} } > corners
+Vertex { Pos{{ 0.0, 0.5, 0.0}} Col{{ 0.0, 0.0, 1.0}} } > corners
+
 if [!StartPlatform("KLEngine", 1280, 720)] {
-    if [!StartDrawing("Shaders/Triangle.metal")] {       
-        while [!PollPlatform] {
-            [!DrawFrame(0.1, 0.1, 0.2)]
+    if [!StartDrawing("Shaders/Triangle.metal")] { 
+        if [!SendShape(corners)] {
+            while [!PollPlatform] {
+                [!DrawFrame(0.1, 0.1, 0.2)]
+            }
         }
      }
     [!StopPlatform]

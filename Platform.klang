@@ -30,6 +30,17 @@ Call SDL_ReleaseGPUGraphicsPipeline(device.Raw[byt], pipeline.Raw[byt]) <SDL3>
 Call SDL_BindGPUGraphicsPipeline(pass.Raw[byt], pipeline.Raw[byt]) <SDL3>
 Call SDL_DrawGPUPrimitives(pass.Raw[byt], vertices.whlU, instances.whlU, firstVertex.whlU, firstInstance.whlU) <SDL3>
 Call SDL_CreateGPUGraphicsPipeline(device.Raw[byt], info.Ref[PipelineInfo]) > Raw[byt] <SDL3>
+** SDL buffer functions: memory on the graphics card, and getting stuff into it
+Call SDL_CreateGPUBuffer(device.Raw[byt], info.Ref[BufferInfo]) > Raw[byt] <SDL3>
+Call SDL_ReleaseGPUBuffer(device.Raw[byt], buffer.Raw[byt]) <SDL3>
+Call SDL_CreateGPUTransferBuffer(device.Raw[byt], info.Ref[TransferInfo]) > Raw[byt] <SDL3>
+Call SDL_ReleaseGPUTransferBuffer(device.Raw[byt], transfer.Raw[byt]) <SDL3>
+Call SDL_MapGPUTransferBuffer(device.Raw[byt], transfer.Raw[byt], cycle.tog) > Raw[byt] <SDL3>
+Call SDL_UnmapGPUTransferBuffer(device.Raw[byt], transfer.Raw[byt]) <SDL3>
+Call SDL_BeginGPUCopyPass(cmd.Raw[byt]) > Raw[byt] <SDL3>
+Call SDL_UploadToGPUBuffer(copy.Raw[byt], from.Ref[TransferPlace], into.Ref[BufferRegion], cycle.tog) <SDL3>
+Call SDL_EndGPUCopyPass(copy.Raw[byt]) <SDL3>
+Call SDL_BindGPUVertexBuffers(pass.Raw[byt], firstSlot.whlU, bindings.Ref[BufferBinding], count.whlU) <SDL3>
 
 ** SDL3's numbers, from it's headers 
 InitVideo = 32
@@ -42,6 +53,10 @@ LoadClear = 1
 StoreKeep = 0
 StageVertex = 0
 StageFragment = 1
+BufferForVertices = 1
+TransferUpload = 0
+ThreeFloats = 11
+PerVertex = 0
 
 ** where a render pass draws, and what color it clears to first (64 bytes)
 ColorTarget = Texture.whlSFU and Mip.whlU and Layer.whlU and 
@@ -67,8 +82,22 @@ TargetInfo = Colors.Raw[byt] and ColorCount.whlU and DepthFormat.whl and HasDept
 PipelineInfo = VertexShader.Raw[byt] and FragmentShader.Raw[byt] and Input.VertexInput and Primitive.whl and Raster.Rasterizer and Samples.Multisample and Depth.DepthStencil
 and Targets.TargetInfo and Props.whlU [[C]] [[private]]
 
+** One corner of a shape, as the vertex shader reads it: where it is and its color (24bytes)
+Vertex = Pos.dec{3} and Col.dec{3} [[C]]
+
+** how the pipeline reads corners: SDL_GPUVertexBufferDescription and SDL_GPUVertexAttribute (16 bytes each)
+BufferLayout = Slot.whlU and Pitch.whlU and Rate.whl and StepRate.whlU [[C]]
+VertexPart = Location.whlU and Slot.whlU and Format.whl and Offset.whlU [[C]]
+
+** Memory on the graphics card and how stuff gets there (GPUBufferCreateInfo, GPUTransferBufferCreateInfo)
+BufferInfo = Usage.whlU and Size.whlU and Props.whlU [[C]]
+TransferInfo = Usage.whlU and Size.whlU and Props.whlU [[C]]
+TransferPlace = Transfer.Raw[byt] and Offset.whlU and Pad.whlU [[C]] [[private]]
+BufferRegion = Memory.Raw[byt] and Offset.whlU and Size.whlU [[C]] [[private]]
+BufferBinding = Memory.Raw[byt] and Offset.whlU and Pad.whlU [[C]] [[private]]
+
 ** The window, and the 128 bytes SDL writes each event into 
-.Platform = Window.Raw[byt] and Events.Raw[byt] and Device.Raw[byt] and Swap.Raw[byt] and Pipeline.Raw[byt] [[private]] { }
+.Platform = Window.Raw[byt] and Events.Raw[byt] and Device.Raw[byt] and Swap.Raw[byt] and Pipeline.Raw[byt] and Shape.Raw[byt] and ShapeCorners.whl [[private]] { }
 on[StartPlatform](title.text, w.whl, h.whl) > tog{
     [[trust]] {
         if not [!SDL_Init(whlU {{InitVideo}})] {
@@ -138,13 +167,27 @@ on[PollPlatform] > tog {
             [!viewAs_colorBytes(whl)] > color
             [!SDL_GetGPUSwapchainTextureFormat(.Platform.Device, .Platform.Window)] > color{1}
 
+            ** corners come from buffer slot 0, 24bytes apert: the position at byte 0, the color at byte 12
+            [!calloc(whlSFU {{1}}, whlSFU {{16}})] > layoutBytes
+            [!viewAs_layoutBytes(BufferLayout)] > layout
+            BufferLayout { Pitch{{whlU {{24}}}} Rate{{PerVertex}} } > layout{1}
+            [!calloc(whlSFU {{2}}, whlSFU {{16}})] > partBytes
+            [!viewAs_partBytes(VertexPart)] > parts
+            VertexPart { Location{{whlU {{0}}}} Format{{ThreeFloats}} Offset{{whlU {{0}}}} } > parts{1}
+            VertexPart { Location{{whlU {{1}}}} Format{{ThreeFloats}} Offset{{whlU {{12}}}} } > parts{2}
+
+
+
             PipelineInfo {
                 VertexShader{{vshader}}
                 FragmentShader{{fshader}}
+                Input{{VertexInput { Buffers{{layoutBytes}} BufferCount{{whlU {{1}}}} Attributes{{partBytes}} AttributeCount{{whlU {{2}}}} }}}
                 Targets{{TargetInfo { Colors{{colorBytes}} ColorCount{{whlU {{1}}}} }}}
             } > info
             [!SDL_CreateGPUGraphicsPipeline(.Platform.Device, info)] > .Platform.Pipeline
             [!free(colorBytes)]
+            [!free(layoutBytes)]
+            [!free(partBytes)]
             [!SDL_ReleaseGPUShader(.Platform.Device, vshader)]
             [!SDL_ReleaseGPUShader(.Platform.Device, fshader)]
             if .Platform.Pipeline(0) {
@@ -155,7 +198,47 @@ on[PollPlatform] > tog {
         true > Return
     }
 
-** One Frame: the window cleared to a color, the triangle drawn, then shown
+** Sends a shapes corners to the graphics card, every 3 corners one triangle 
+on[SendShape](corners.List[Vertex]) > tog {
+    corners.Count * 24 > bytes
+    [[trust]] {
+        ** a buffer on the GC, big enough for every corner
+        BufferInfo { Usage{{whlU {{BufferForVertices}}}} Size{{whlU {{bytes}}}} } > bufferInfo
+        [!SDL_CreateGPUBuffer(.Platform.Device, bufferInfo)] > buffer
+        if buffer(0) {
+            [!show("No buffer: {[!SDL_GetError]}")]
+            false > Return
+        }
+
+        ** a transfer buffer: memory both sides can see, filled here, then copied across
+        TransferInfo { Usage{{TransferUpload}} Size{{whlU {{bytes}}}} } > transferInfo
+        [!SDL_CreateGPUTransferBuffer(.Platform.Device, transferInfo)] > transfer
+        [!SDL_MapGPUTransferBuffer(.Platform.Device, transfer, false)] > mapped
+        [!viewAs_mapped(Vertex)] > slots
+        for each i in 1 to corners.Count {
+            corners{i} > slots{i}
+        }
+        [!SDL_UnmapGPUTransferBuffer(.Platform.Device, transfer)]
+
+        ** a copy pass: the GPU copies the transfer buffer into the real one
+        [!SDL_AcquireGPUCommandBuffer(.Platform.Device)] > cmd
+        [!SDL_BeginGPUCopyPass(cmd)] > copy
+        TransferPlace { Transfer{{transfer}} } > from
+        BufferRegion { Memory{{buffer}} Size{{whlU {{bytes}}}} } > into
+        [!SDL_UploadToGPUBuffer(copy, from, into, false)]
+        [!SDL_EndGPUCopyPass(copy)]
+        [!SDL_SubmitGPUCommandBuffer(cmd)] > sent
+        [!SDL_ReleaseGPUTransferBuffer(.Platform.Device, transfer)]
+
+        ** the new shape replaces the one before 
+        if not .Platform.Shape(0) { [!SDL_ReleaseGPUBuffer(.Platform.Device, .Platform.Shape)] }
+        buffer > .Platform.Shape
+
+    }
+    corners.Count > .Platform.ShapeCorners
+    true > Return
+}
+** One frame: the window cleared to a color, the shape drawn, then shown
 on[DrawFrame](r.dec, g.dec, b.dec) {
     [[trust]] {
         [!SDL_AcquireGPUCommandBuffer(.Platform.Device)] > cmd
@@ -164,28 +247,31 @@ on[DrawFrame](r.dec, g.dec, b.dec) {
         if [!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, .Platform.Window, .Platform.Swap, none, none)] and not swap{1}(0) {
             ColorTarget { Texture{{swap{1}}} R{{r}} G{{g}} B{{b}} A{{1.0}} Load{{LoadClear}} Store{{StoreKeep}} } > target
             [!SDL_BeginGPURenderPass(cmd, target, whlU {{1}}, none)] > pass
-            if not .Platform.Pipeline(0) {
+            if not .Platform.Pipeline(0) and not .Platform.Shape(0) {
                 [!SDL_BindGPUGraphicsPipeline(pass, .Platform.Pipeline)]
-                [!SDL_DrawGPUPrimitives(pass, whlU {{3}}, whlU {{1}}, whlU {{0}}, whlU {{0}})]
+                BufferBinding { Memory{{.Platform.Shape}} } > binding
+                [!SDL_BindGPUVertexBuffers(pass, whlU {{0}}, binding, whlU {{1}})]
+                [!SDL_DrawGPUPrimitives(pass, whlU {{.Platform.ShapeCorners}}, whlU {{1}}, whlU {{0}}, whlU {{0}})]
             }
             [!SDL_EndGPURenderPass(pass)]
         }
         [!SDL_SubmitGPUCommandBuffer(cmd)] > sent
-
     }
 }
 
 
+
     on[StopPlatform] {
         [[trust]] {
-            if not .Platform.Pipeline(0) {
-                [!SDL_ReleaseGPUGraphicsPipeline(.Platform.Device, .Platform.Pipeline)]
-            }
-            [!SDL_ReleaseWindowFromGPUDevice(.Platform.Device, .Platform.Window)]
-            [!SDL_DestroyGPUDevice(.Platform.Device)]
-            [!free(.Platform.Swap)]
-            [!free(.Platform.Events)]
-            [!SDL_DestroyWindow(.Platform.Window)]
-            [!SDL_Quit]
+            if not .Platform.Shape(0) { [!SDL_ReleaseGPUBuffer(.Platform.Device, .Platform.Shape)] }
+        if not .Platform.Pipeline(0) {
+            [!SDL_ReleaseGPUGraphicsPipeline(.Platform.Device, .Platform.Pipeline)]
+        }
+        [!SDL_ReleaseWindowFromGPUDevice(.Platform.Device, .Platform.Window)]
+        [!SDL_DestroyGPUDevice(.Platform.Device)]
+        [!free(.Platform.Swap)]
+        [!free(.Platform.Events)]
+        [!SDL_DestroyWindow(.Platform.Window)]
+        [!SDL_Quit]
         }
 }
