@@ -1,0 +1,34 @@
+** the engine's UI, drawn as flat boxes on top of everything
+
+**the colors (rounded and converted from HEX) 
+WindowColor = dec{4} {{0.110, 0.110, 0.122, 1.0}} ** #1c1c1f
+PanelColor = dec{4} {{0.169, 0.169, 0.196, 1.0}} ** #2b2b32
+TitleColor = dec{4} {{0.208, 0.208, 0.239, 1.0}} ** #35353d
+BorderColor = dec{4} {{0.271, 0.271, 0.310, 1.0}} ** #45454f
+TextColor = dec{4} {{0.847, 0.847, 0.878, 1.0}} ** #d8d8e0
+DimTextColor = dec{4} {{0.541, 0.541, 0.588, 1.0}} ** #8a8a96
+AccentColor = dec{4} {{0.608, 0.424, 1.0, 1.0}} ** #9b6cff
+AccentHoverColor = dec{4} {{0.694, 0.549, 1.0, 1.0}} ** #b18cff
+
+** how tall a panel's title bar is, and how thick its border and its accent line are
+TitleHeight = 28.0
+BorderSize = 1.0
+AccentSize = 2.0
+
+** adds a box to the UI as two triangles
+on[AddBox_ui](x.dec, y.dec, w.dec, h.dec, col.dec{4}) {
+    FlatCorner { Pos{{dec{2} {{x, y}}}} Col{{col}} } > ui
+    FlatCorner { Pos{{dec{2} {{x + w, y}}}} Col{{col}} } > ui
+    FlatCorner { Pos{{dec{2} {{x + w, y + h}}}} Col{{col}} } > ui
+    FlatCorner { Pos{{dec{2} {{x, y}}}} Col{{col}} } > ui
+    FlatCorner { Pos{{dec{2} {{x + w, y + h}}}} Col{{col}} } > ui
+    FlatCorner { Pos{{dec{2} {{x, y + h}}}} Col{{col}} } > ui
+}
+
+**adds a panel.. its border, its title bar with the accent line along the top and its body
+on[AddPanel_ui](x.dec, y.dec, w.dec, h.dec) {
+    [!AddBox_ui(x, y, w, h, BorderColor)]
+    [!AddBox_ui(x + BorderSize, y + BorderSize, w - BorderSize * 2.0, TitleHeight, TitleColor)]
+    [!AddBox_ui(x + BorderSize, y + BorderSize, w - BorderSize * 2.0, AccentSize, AccentColor)]
+    [!AddBox_ui(x + BorderSize, y + BorderSize + TitleHeight, w - BorderSize * 2.0, h - TitleHeight - BorderSize * 2.0, PanelColor)] 
+}

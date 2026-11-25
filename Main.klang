@@ -1,6 +1,7 @@
 ** Main.klang: Klang Engine
 Use.Platform
 Use.Model
+Use.UI
 
 ** adds a square to a shape as two triangles: corners a, b, c, d go round counter-clockwise, seen from outside
 on[AddSquare_shape](a.dec{3}, b.dec{3}, c.dec{3}, d.dec{3}, col.dec{3}, n.dec{3}) {
@@ -43,11 +44,14 @@ on[Frame] {
     ** warm sun from above, to the left and in the front, and a little cool light everywhere else
     Sun { Direction{{dec{3} {{0.5, -1.0, -0.6}}}} Color{{dec{3} {{1.0, 0.95, 0.85}}}} Ambient{{dec{3} {{0.2, 0.22, 0.28}}}} } > sun
     Material { Shine{{32.0}} Gloss{{0.4}} } > look
-    [!DrawFrame(0.1, 0.1, 0.2, screen, world, eye, sun, look)]
+    ** the UI
+    List[FlatCorner] > ui
+    [!AddPanel_ui(40.0, 40.0, 360.0, 240.0)]
+    [!DrawFrame(WindowColor.X, WindowColor.Y, WindowColor.Z, screen, world, eye, sun, look, ui)]
 }
 
 if [!StartPlatform("Klang Engine", 1280, 720)] {
-    if [!StartDrawing("Shaders/Triangle.metal")] {
+    if [!StartDrawing("Shaders/Triangle")] and [!StartFlat("Shaders/Flat")] {
         [!LoadModel("Models/Duck.glb")] > model else(why) {
             [!show("{why}, so here's the cube")]
             Mesh { Corners{{cube}} } > model
