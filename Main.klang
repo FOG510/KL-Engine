@@ -1,7 +1,7 @@
 ** Main.klang: Klang Engine
 Use.Platform
 
-** Adds a square to a shape as two triangles: corners a, b, c, d go round counter-clockwise, seen from outside
+** adds a square to a shape as two triangles: corners a, b, c, d go round counter-clockwise, seen from outside
 on[AddSquare_shape](a.dec{3}, b.dec{3}, c.dec{3}, d.dec{3}, col.dec{3}) {
     Vertex { Pos{{a}} Col{{col}} } > shape
     Vertex { Pos{{b}} Col{{col}} } > shape
@@ -11,7 +11,7 @@ on[AddSquare_shape](a.dec{3}, b.dec{3}, c.dec{3}, d.dec{3}, col.dec{3}) {
     Vertex { Pos{{d}} Col{{col}} } > shape
 }
 
-** The cube's 8 corners: left or right, bottom or top, back or front
+** the cube's 8 corners: left or right, bottom or top, back or front
 dec{3} {{-0.5, -0.5, -0.5}} > lbb
 dec{3} {{ 0.5, -0.5, -0.5}} > rbb
 dec{3} {{ 0.5,  0.5, -0.5}} > rtb
@@ -21,7 +21,7 @@ dec{3} {{ 0.5, -0.5,  0.5}} > rbf
 dec{3} {{ 0.5,  0.5,  0.5}} > rtf
 dec{3} {{-0.5,  0.5,  0.5}} > ltf
 
-** Its 6 sides, each its own color
+** its 6 sides, each its own color
 List[Vertex] > cube
 [!AddSquare_cube(lbf, rbf, rtf, ltf, dec{3} {{1.0, 0.3, 0.3}})]     ** front, red
 [!AddSquare_cube(rbb, lbb, ltb, rtb, dec{3} {{0.3, 1.0, 0.3}})]     ** back, green
@@ -30,17 +30,23 @@ List[Vertex] > cube
 [!AddSquare_cube(ltf, rtf, rtb, ltb, dec{3} {{1.0, 0.3, 1.0}})]     ** top, pink
 [!AddSquare_cube(lbb, rbb, rbf, lbf, dec{3} {{0.3, 1.0, 1.0}})]     ** bottom, cyan
 
+** the cube turned 45 degrees a second
+on[Frame] {
+    Time.SinceStart * 45.0 > angle
+    Mat4.Place(dec{3} {{0.0, 0.0, 0.0}}, Rotation.From(25.0, angle, 0.0), dec{3} {{1.0, 1.0, 1.0}}) > model
+    Mat4.Camera(dec{3} {{0.0, 1.0, 3.0}}, dec{3} {{0.0, 0.0, 0.0}}) > view
+    Mat4.Lens(60.0, [!Aspect], 0.1, 100.0) > lens
+    lens * view * model > mvp
+    [!DrawFrame(0.1, 0.1, 0.2, mvp)]
+}
+
 if [!StartPlatform("Klang Engine", 1280, 720)] {
     if [!StartDrawing("Shaders/Triangle.metal")] {
         if [!SendShape(cube)] {
+            on { [!Frame] } > redraw
+            [!RedrawWhileResizing(redraw)]
             while [!PollPlatform] {
-                ** turn it a little more each frame: 45 degrees a second
-                Time.SinceStart * 45.0 > angle
-                Mat4.Place(dec{3} {{0.0, 0.0, 0.0}}, Rotation.From(25.0, angle, 0.0), dec{3} {{1.0, 1.0, 1.0}}) > model
-                Mat4.Camera(dec{3} {{0.0, 1.0, 3.0}}, dec{3} {{0.0, 0.0, 0.0}}) > view
-                Mat4.Lens(60.0, [!Aspect], 0.1, 100.0) > lens
-                lens * view * model > mvp
-                [!DrawFrame(0.1, 0.1, 0.2, mvp)]
+                [!Frame]
             }
         }
     }

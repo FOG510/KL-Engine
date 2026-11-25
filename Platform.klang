@@ -45,11 +45,15 @@ Call SDL_BindGPUVertexBuffers(pass.Raw[byt], firstSlot.whlU, bindings.Ref[Buffer
 Call SDL_CreateGPUTexture(device.Raw[byt], info.Ref[TextureInfo]) > Raw[byt] <SDL3>
 Call SDL_ReleaseGPUTexture(device.Raw[byt], texture.Raw[byt]) <SDL3>
 Call SDL_PushGPUVertexUniformData(cmd.Raw[byt], slot.whlU, data.Ref[Matrix], length.whlU) <SDL3>
+** SDL's event watch: an action of ours that SDL calls for every event, even while macOS is resizing the window
+Call SDL_AddEventWatch(watch.Act[Raw[byt], Raw[whlU] > tog], data.Raw[byt]) > tog <SDL3>
+
 ** SDL3's numbers, from it's headers 
 InitVideo = 32
 WindowResizable = 32
 EventQuit = 256
 EventKeyDown = 768
+EventExposed = 516
 ScanEscape = 41
 ShaderMetal = 16
 LoadClear = 1
@@ -116,7 +120,7 @@ Matrix = Row1.dec{4} and Row2.dec{4} and Row3.dec{4} and Row4.dec{4} [[C]]
 
 ** The window, and the 128 bytes SDL writes each event into 
 .Platform = Window.Raw[byt] and Events.Raw[byt] and Device.Raw[byt] and Swap.Raw[byt] and Pipeline.Raw[byt] and Shape.Raw[byt] and ShapeCorners.whl and Depth.Raw[byt]
-and Width.whlU and Height.whlU and DepthWidth.whlU and DepthHeight.whlU [[private]] { }
+and Width.whlU and Height.whlU and DepthWidth.whlU and DepthHeight.whlU and Redraw.Act[] [[private]] { }
 on[StartPlatform](title.text, w.whl, h.whl) > tog{
     [[trust]] {
         if not [!SDL_Init(whlU {{InitVideo}})] {
@@ -143,7 +147,7 @@ on[StartPlatform](title.text, w.whl, h.whl) > tog{
     true > Return
 }
 
-** Reads what happened since the last frame. false when it's time to quit
+** reads what happened since the last frame. false when it's time to quit
 on[PollPlatform] > tog {
     true > open
     [[trust]] {
@@ -202,7 +206,7 @@ on[PollPlatform] > tog {
                 FragmentShader{{fshader}}
                 Input{{VertexInput { Buffers{{layoutBytes}} BufferCount{{whlU {{1}}}} Attributes{{partBytes}} AttributeCount{{whlU {{2}}}} }}}
                 Depth{{DepthStencil { Compare{{CompareLess}} DepthTest{{true}} DepthWrite{{true}} }}}
-                Targets{{TargetInfo { Colors{{colorBytes}} ColorCount{{whlU {{1}}}} }}}
+                Targets{{TargetInfo { Colors{{colorBytes}} ColorCount{{whlU {{1}}}} DepthFormat{{DepthFormat16}}HasDepth{{true}} }}}
             } > info
             [!SDL_CreateGPUGraphicsPipeline(.Platform.Device, info)] > .Platform.Pipeline
             [!free(colorBytes)]
@@ -218,7 +222,7 @@ on[PollPlatform] > tog {
         true > Return
     }
 
-** Sends a shapes corners to the graphics card, every 3 corners one triangle 
+** sends a shapes corners to the graphics card, every 3 corners one triangle 
 on[SendShape](corners.List[Vertex]) > tog {
     corners.Count * 24 > bytes
     [[trust]] {
@@ -258,7 +262,23 @@ on[SendShape](corners.List[Vertex]) > tog {
     corners.Count > .Platform.ShapeCorners
     true > Return
 }
+** While a window is being resized, MacOS keeps the program inside its own loop
+on[WatchEvents](data.Raw[byt], event.Raw[whlU]) > tog [[C]] {
+    whlU {{0}} > kind
+    [[trust]] {
+        event{1} > kind
+    }
+    if kind(EventExposed) { [!.Platform.Redraw] }
+    true > Return
+}
 
+** What to draw while the window is being resized
+on[RedrawWhileResizing](draw.Act[]) {
+    draw > .Platform.Redraw
+    [[trust]] {
+        [!SDL_AddEventWatch(WatchEvents, none)] > added
+    }
+}
 ** the window's width divided by its height, for the camera's lens (1 before the first frame)
 on[Aspect] > dec {
     if .Platform.Height(0) { 1.0 > Return }
@@ -273,6 +293,7 @@ on[DrawFrame](r.dec, g.dec, b.dec, view.Mat4) {
         if cmd(0) { Return }
         [!viewAs_.Platform.Swap(whlSFU)] > swap
         if [!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, .Platform.Window, .Platform.Swap, .Platform.Width, .Platform.Height)] and not swap{1}(0) {
+            
             ** the depth texture is the window's size: made the first time, and again when the window changes size
             if .Platform.Depth(0) or not .Platform.DepthWidth(.Platform.Width) or not .Platform.DepthHeight(.Platform.Height) {
                 if not .Platform.Depth(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Depth)] }
