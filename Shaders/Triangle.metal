@@ -6,6 +6,7 @@ using namespace metal;
 struct Vertex {
     float3 position [[attribute(0)]];
     float3 color [[attribute(1)]];
+    float2 uv [[attribute(2)]];
 };
 
 // what KeyLang sends each frame: the matrix that takes a corner from the shape to the screen
@@ -17,6 +18,7 @@ struct Uniforms {
 struct Corner {
     float4 position [[position]];
     float4 color;
+    float2 uv;
 };
 
 // runs once for each corner: where it goes on screen, and its color 
@@ -26,10 +28,11 @@ vertex Corner vmain(Vertex in [[stage_in]], constant Uniforms &u [[buffer(0)]]) 
     // KeyLang's matrices give depth from -1 to 1; the GPU wants 0 to 1
     out.position.z = (out.position.z + out.position.w) * 0.5;
     out.color = float4(in.color, 1.0);
+    out.uv = in.uv;
     return out;
 }
 
-// runs once for each pixel inside the triangle: its color, blended between the corners
-fragment float4 fmain(Corner in [[stage_in]]) {
-    return in.color;
+// Runs once for each pixel inside a triangle: the picture at its UV (blended between the corners), times its color
+fragment float4 fmain(Corner in [[stage_in]], texture2d<float> picture [[texture(0)]], sampler reader [[sampler(0)]]) {
+    return picture.sample(reader, in.uv) * in.color;
 }

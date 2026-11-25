@@ -45,9 +45,9 @@ if [!StartPlatform("Klang Engine", 1280, 720)] {
     if [!StartDrawing("Shaders/Triangle.metal")] {
         [!LoadModel("Models/Duck.glb")] > model else(why) {
             [!show("{why}, so here's the cube")]
-            cube > model
+            Mesh { Corners{{cube}} } > model
         }
-        if [!SendShape(model)] {
+        if [!SendShape(model.Corners)] and [!SendPicture(model.Look)] {
             on { [!Frame] } > redraw
             [!RedrawWhileResizing(redraw)]
             while [!PollPlatform] {

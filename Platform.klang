@@ -45,6 +45,11 @@ Call SDL_BindGPUVertexBuffers(pass.Raw[byt], firstSlot.whlU, bindings.Ref[Buffer
 Call SDL_CreateGPUTexture(device.Raw[byt], info.Ref[TextureInfo]) > Raw[byt] <SDL3>
 Call SDL_ReleaseGPUTexture(device.Raw[byt], texture.Raw[byt]) <SDL3>
 Call SDL_PushGPUVertexUniformData(cmd.Raw[byt], slot.whlU, data.Ref[Matrix], length.whlU) <SDL3>
+**SDL's picture functions: Sampler
+Call SDL_CreateGPUSampler(device.Raw[byt], info.Ref[SamplerInfo]) > Raw[byt] <SDL3>
+Call SDL_ReleaseGPUSampler(device.Raw[byt], sampler.Raw[byt]) <SDL3>
+Call SDL_UploadToGPUTexture(copy.Raw[byt], from.Ref[PictureTransfer], into.Ref[PictureRegion], cycle.tog) <SDL3>
+Call SDL_BindGPUFragmentSamplers(pass.Raw[byt], firstSlot.whlU, bindings.Ref[SamplerBinding], count.whlU) <SDL3>
 ** SDL's event watch: an action of ours that SDL calls for every event, even while macOS is resizing the window
 Call SDL_AddEventWatch(watch.Act[Raw[byt], Raw[whlU] > tog], data.Raw[byt]) > tog <SDL3>
 
@@ -69,6 +74,10 @@ UseAsDepth = 4
 CompareLess = 2
 LoadNothing = 2
 StoreNothing = 1
+TwoFloats = 10
+PixelFormatRGBA8 = 4
+UseAsPicture = 1
+FilterLinear = 1
 
 ** where a render pass draws, and what color it clears to first (64 bytes)
 ColorTarget = Texture.whlSFU and Mip.whlU and Layer.whlU and 
@@ -94,8 +103,8 @@ TargetInfo = Colors.Raw[byt] and ColorCount.whlU and DepthFormat.whl and HasDept
 PipelineInfo = VertexShader.Raw[byt] and FragmentShader.Raw[byt] and Input.VertexInput and Primitive.whl and Raster.Rasterizer and Samples.Multisample and Depth.DepthStencil
 and Targets.TargetInfo and Props.whlU [[C]] [[private]]
 
-** One corner of a shape, as the vertex shader reads it: where it is and its color (24bytes)
-Vertex = Pos.dec{3} and Col.dec{3} [[C]]
+** One corner of a shape, as the vertex shader reads it: where it is and its color (32bytes)
+Vertex = Pos.dec{3} and Col.dec{3} and UV.dec{2} [[C]]
 
 ** how the pipeline reads corners: SDL_GPUVertexBufferDescription and SDL_GPUVertexAttribute (16 bytes each)
 BufferLayout = Slot.whlU and Pitch.whlU and Rate.whl and StepRate.whlU [[C]]
@@ -111,6 +120,17 @@ BufferBinding = Memory.Raw[byt] and Offset.whlU and Pad.whlU [[C]] [[private]]
 ** a picture on the GC, like the depth texture (36 bytes)
 TextureInfo = Type.whl and Format.whl and Usage.whlU and Width.whlU and Height.whlU and Layers.whlU and Levels.whlU and Samples.whl and Props.whlU [[C]]
 
+** SDL_GPUSamplerCreateInfo: how the shader reads a picture, blended between pixels or not, and what happens [ast it's edges
+SamplerInfo = MinFilter.whl and MagFilter.whl and MipMode.whl and AddressU.whl and AddressV.whl
+and AddressW.whl and MipBias.dec and MaxAnisotropy.dec and Compare.whl and MinLod.dec and MaxLod.dec
+and UseAnisotropy.tog and UseCompare.tog and Pad1.byt and Pad2.byt and Props.whl [[C]]
+
+** SDL_GPUTextureTransferInfo, SDL_GPUTextureRegion and SDL_GPUTextureSamplerBinding: where a picture's bytes come
+**from, where on the GC they go, and a picture with its sampler for the fragment shader
+PictureTransfer = Transfer.Raw[byt] and Offset.whlU and RowPixels.whlU and LayerRows.whlU and Pad.whlU [[C]] [[private]]
+PictureRegion = Texture.Raw[byt] and Mip.whlU and Layer.whlU and X.whlU and Y.whlU and Z.whlU and W.whlU and H.whlU and D.whlU [[C]] [[private]]
+SamplerBinding = Texture.Raw[byt] and Sampler.Raw[byt] [[C]] [[private]]
+
 ** the depth texture a render pass uses, and what it starts at (32 bytes)
 DepthTarget = Texture.Raw[byt] and ClearDepth.dec and Load.whl and Store.whl and StencilLoad.whl and StencilStore.whl
 and Cycle.tog and ClearStencil.byt and Mip.byt and Layer.byt [[C]] [[private]]
@@ -120,7 +140,7 @@ Matrix = Row1.dec{4} and Row2.dec{4} and Row3.dec{4} and Row4.dec{4} [[C]]
 
 ** The window, and the 128 bytes SDL writes each event into 
 .Platform = Window.Raw[byt] and Events.Raw[byt] and Device.Raw[byt] and Swap.Raw[byt] and Pipeline.Raw[byt] and Shape.Raw[byt] and ShapeCorners.whl and Depth.Raw[byt]
-and Width.whlU and Height.whlU and DepthWidth.whlU and DepthHeight.whlU and Redraw.Act[] [[private]] { }
+and Width.whlU and Height.whlU and DepthWidth.whlU and DepthHeight.whlU and Redraw.Act[] and Picture.Raw[byt] and Sampler.Raw[byt] [[private]] { }
 on[StartPlatform](title.text, w.whl, h.whl) > tog{
     [[trust]] {
         if not [!SDL_Init(whlU {{InitVideo}})] {
@@ -174,7 +194,7 @@ on[PollPlatform] > tog {
             [!strdup("vmain")] > vmain
             [!strdup("fmain")] > fmain
             ShaderInfo { CodeSize {{[!strlen(src)]}} Code{{code}} Entry{{vmain}} Format{{whlU {{ShaderMetal}}}} Stage{{StageVertex}} UniformBuffers{{whlU {{1}}}} } > vinfo
-            ShaderInfo { CodeSize {{[!strlen(src)]}} Code{{code}} Entry{{fmain}} Format{{whlU {{ShaderMetal}}}} Stage{{StageFragment}} } > finfo
+            ShaderInfo { CodeSize {{[!strlen(src)]}} Code{{code}} Entry{{fmain}} Format{{whlU {{ShaderMetal}}}} Stage{{StageFragment}} Samplers{{whlU {{1}}}} } > finfo
             [!SDL_CreateGPUShader(.Platform.Device, vinfo)] > vshader
             [!SDL_CreateGPUShader(.Platform.Device, finfo)] > fshader
             [!free(code)]
@@ -190,21 +210,22 @@ on[PollPlatform] > tog {
             [!viewAs_colorBytes(whl)] > color
             [!SDL_GetGPUSwapchainTextureFormat(.Platform.Device, .Platform.Window)] > color{1}
 
-            ** corners come from buffer slot 0, 24bytes apert: the position at byte 0, the color at byte 12
+            ** corners come from buffer slot 0, 32 bytes apart: the position at byte 0, the color at 12, the UV at 24
             [!calloc(whlSFU {{1}}, whlSFU {{16}})] > layoutBytes
             [!viewAs_layoutBytes(BufferLayout)] > layout
-            BufferLayout { Pitch{{whlU {{24}}}} Rate{{PerVertex}} } > layout{1}
-            [!calloc(whlSFU {{2}}, whlSFU {{16}})] > partBytes
+             BufferLayout { Pitch{{whlU {{32}}}} Rate{{PerVertex}} } > layout{1}
+            [!calloc(whlSFU {{3}}, whlSFU {{16}})] > partBytes
             [!viewAs_partBytes(VertexPart)] > parts
             VertexPart { Location{{whlU {{0}}}} Format{{ThreeFloats}} Offset{{whlU {{0}}}} } > parts{1}
             VertexPart { Location{{whlU {{1}}}} Format{{ThreeFloats}} Offset{{whlU {{12}}}} } > parts{2}
+             VertexPart { Location{{whlU {{2}}}} Format{{TwoFloats}} Offset{{whlU {{24}}}} } > parts{3}
 
 
 
             PipelineInfo {
                 VertexShader{{vshader}}
                 FragmentShader{{fshader}}
-                Input{{VertexInput { Buffers{{layoutBytes}} BufferCount{{whlU {{1}}}} Attributes{{partBytes}} AttributeCount{{whlU {{2}}}} }}}
+                Input{{VertexInput { Buffers{{layoutBytes}} BufferCount{{whlU {{1}}}} Attributes{{partBytes}} AttributeCount{{whlU {{3}}}} }}}
                 Depth{{DepthStencil { Compare{{CompareLess}} DepthTest{{true}} DepthWrite{{true}} }}}
                 Targets{{TargetInfo { Colors{{colorBytes}} ColorCount{{whlU {{1}}}} DepthFormat{{DepthFormat16}}HasDepth{{true}} }}}
             } > info
@@ -218,13 +239,22 @@ on[PollPlatform] > tog {
                 [!show("No pipeline: {[!SDL_GetError]}")]
                 false > Return
             }
+            ** the sampler: pictures blended smoothly between pixels, and repeated past their edges
+            SamplerInfo { MinFilter{{FilterLinear}} MagFilter{{FilterLinear}} } > samplerInfo
+            [!SDL_CreateGPUSampler(.Platform.Device, samplerInfo)] > .Platform.Sampler
+            if .Platform.Sampler(0) {
+                [!show("No Sampler: {[!SDL_GetError]}")]
+                false > Return
+            }
+            
+            
         }
         true > Return
     }
 
 ** sends a shapes corners to the graphics card, every 3 corners one triangle 
 on[SendShape](corners.List[Vertex]) > tog {
-    corners.Count * 24 > bytes
+    corners.Count * 32 > bytes
     [[trust]] {
         ** a buffer on the GC, big enough for every corner
         BufferInfo { Usage{{whlU {{BufferForVertices}}}} Size{{whlU {{bytes}}}} } > bufferInfo
@@ -260,6 +290,53 @@ on[SendShape](corners.List[Vertex]) > tog {
 
     }
     corners.Count > .Platform.ShapeCorners
+    true > Return
+}
+
+** sends a picture to the GC for the shape to be painted with; with no picture, one white pixel
+**so the the shape shows its own colors
+on[SendPicture](picture.Picture) > tog {
+    if picture.Width(0) {
+        Picture { Width{{1}} Height{{1}} } > white
+        for each i in 1 to 4 { byt {{255}} > white.Pixels }
+        [!SendPicture(white)] > Return
+    }
+    picture.Width * picture.Height * 4 > bytes
+    [[trust]] {
+        ** a texture on the GC, the picture's size, that shaders can read
+        TextureInfo { Format{{PixelFormatRGBA8}} Usage{{whlU {{UseAsPicture}}}} Width{{whlU {{picture.Width}}}} Height{{whlU {{picture.Height}}}}
+        Layers{{whlU {{1}}}} Levels{{whlU {{1}}}} } > textureInfo
+
+        [!SDL_CreateGPUTexture(.Platform.Device, textureInfo)] > texture
+        if texture(0) {
+        [!show("No texture: {[!SDL_GetError]}")]
+        false > Return
+        }
+
+        ** bytes going through a transfer buffer, like a shape's corners
+        TransferInfo { Usage{{TransferUpload}} Size{{whlU {{bytes}}}} } > transferInfo
+        [!SDL_CreateGPUTransferBuffer(.Platform.Device, transferInfo)] > transfer
+        [!SDL_MapGPUTransferBuffer(.Platform.Device, transfer, false)] > mapped
+        [!viewAs_mapped(byt)] > slots
+        for each i in 1 to bytes {
+            picture.Pixels{i} > slots{i}
+        }
+        [!SDL_UnmapGPUTransferBuffer(.Platform.Device, transfer)]
+
+        ** a copy pass: GPU copies them into the texture
+        [!SDL_AcquireGPUCommandBuffer(.Platform.Device)] > cmd
+        [!SDL_BeginGPUCopyPass(cmd)] > copy
+        PictureTransfer { Transfer{{transfer}} } > from
+        PictureRegion { Texture{{texture}} W{{whlU {{picture.Width}}}} H{{whlU {{picture.Height}}}} D{{whlU {{1}}}} } > into
+        [!SDL_UploadToGPUTexture(copy, from, into, false)]
+        [!SDL_EndGPUCopyPass(copy)]
+        [!SDL_SubmitGPUCommandBuffer(cmd)] > sent
+        [!SDL_ReleaseGPUTransferBuffer(.Platform.Device, transfer)]
+
+        ** the new picture replaces the one before
+        if not .Platform.Picture(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Picture)] }
+        texture > .Platform.Picture
+    }
     true > Return
 }
 ** While a window is being resized, MacOS keeps the program inside its own loop
@@ -307,11 +384,13 @@ on[DrawFrame](r.dec, g.dec, b.dec, view.Mat4) {
             DepthTarget { Texture{{.Platform.Depth}} ClearDepth{{1.0}} Load{{LoadClear}} Store{{StoreNothing}}
                 StencilLoad{{LoadNothing}} StencilStore{{StoreNothing}} } > depth
             [!SDL_BeginGPURenderPass(cmd, target, whlU {{1}}, depth)] > pass
-            if not .Platform.Pipeline(0) and not .Platform.Shape(0) {
+            if not .Platform.Pipeline(0) and not .Platform.Shape(0) and not .Platform.Picture(0) {
                 [!SDL_BindGPUGraphicsPipeline(pass, .Platform.Pipeline)]
                 [!SDL_PushGPUVertexUniformData(cmd, whlU {{0}}, m, whlU {{64}})]
                 BufferBinding { Memory{{.Platform.Shape}} } > binding
                 [!SDL_BindGPUVertexBuffers(pass, whlU {{0}}, binding, whlU {{1}})]
+                SamplerBinding { Texture{{.Platform.Picture}} Sampler{{.Platform.Sampler}} } > look
+                [!SDL_BindGPUFragmentSamplers(pass, whlU {{0}}, look, whlU {{1}})]
                 [!SDL_DrawGPUPrimitives(pass, whlU {{.Platform.ShapeCorners}}, whlU {{1}}, whlU {{0}}, whlU {{0}})]
             }
             [!SDL_EndGPURenderPass(pass)]
@@ -325,6 +404,8 @@ on[DrawFrame](r.dec, g.dec, b.dec, view.Mat4) {
     on[StopPlatform] {
         [[trust]] {
             if not .Platform.Depth(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Depth)] }
+            if not .Platform.Picture(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Picture)] }
+            if not .Platform.Sampler(0) { [!SDL_ReleaseGPUSampler(.Platform.Device, .Platform.Sampler)] }
             if not .Platform.Shape(0) { [!SDL_ReleaseGPUBuffer(.Platform.Device, .Platform.Shape)] }
         if not .Platform.Pipeline(0) {
             [!SDL_ReleaseGPUGraphicsPipeline(.Platform.Device, .Platform.Pipeline)]
