@@ -1,4 +1,4 @@
-** this is the only file that talks to SDL3
+** ((this is the only file that talks to SDL3))
 
 ** SDL3's functions 
 Call SDL_Init(flags.whlU) > tog <SDL3>
@@ -16,8 +16,8 @@ Call free(p.Raw[byt]) <c>
 Call SDL_CreateGPUDevice(formats.whlU, debug.tog, name.Raw[byt]) > Raw[byt] <SDL3>
 Call SDL_ClaimWindowForGPUDevice(device.Raw[byt], window.Raw[byt]) > tog <SDL3>
 Call SDL_AcquireGPUCommandBuffer(device.Raw[byt]) > Raw[byt] <SDL3>
-Call SDL_WaitAndAcquireGPUSwapchainTexture(cmd.Raw[byt], window.Raw[byt], texture.Raw[byt], w.Raw[byt], h.Raw[byt]) > tog <SDL3>
-Call SDL_BeginGPURenderPass(cmd.Raw[byt], targets.Ref[ColorTarget], count.whlU, depth.Raw[byt]) > Raw[byt] <SDL3>
+Call SDL_WaitAndAcquireGPUSwapchainTexture(cmd.Raw[byt], window.Raw[byt], texture.Raw[byt], w.Ref[whlU], h.Ref[whlU]) > tog <SDL3>
+Call SDL_BeginGPURenderPass(cmd.Raw[byt], targets.Ref[ColorTarget], count.whlU, depth.Ref[DepthTarget]) > Raw[byt] <SDL3>
 Call SDL_EndGPURenderPass(pass.Raw[byt]) <SDL3>
 Call SDL_SubmitGPUCommandBuffer(cmd.Raw[byt]) > tog <SDL3>
 Call SDL_ReleaseWindowFromGPUDevice(device.Raw[byt], window.Raw[byt]) <SDL3>
@@ -41,7 +41,10 @@ Call SDL_BeginGPUCopyPass(cmd.Raw[byt]) > Raw[byt] <SDL3>
 Call SDL_UploadToGPUBuffer(copy.Raw[byt], from.Ref[TransferPlace], into.Ref[BufferRegion], cycle.tog) <SDL3>
 Call SDL_EndGPUCopyPass(copy.Raw[byt]) <SDL3>
 Call SDL_BindGPUVertexBuffers(pass.Raw[byt], firstSlot.whlU, bindings.Ref[BufferBinding], count.whlU) <SDL3>
-
+** SDL's texture and uniform functions: the depth texture, and data sent to the shader each frame
+Call SDL_CreateGPUTexture(device.Raw[byt], info.Ref[TextureInfo]) > Raw[byt] <SDL3>
+Call SDL_ReleaseGPUTexture(device.Raw[byt], texture.Raw[byt]) <SDL3>
+Call SDL_PushGPUVertexUniformData(cmd.Raw[byt], slot.whlU, data.Ref[Matrix], length.whlU) <SDL3>
 ** SDL3's numbers, from it's headers 
 InitVideo = 32
 WindowResizable = 32
@@ -57,6 +60,11 @@ BufferForVertices = 1
 TransferUpload = 0
 ThreeFloats = 11
 PerVertex = 0
+DepthFormat16 = 58
+UseAsDepth = 4
+CompareLess = 2
+LoadNothing = 2
+StoreNothing = 1
 
 ** where a render pass draws, and what color it clears to first (64 bytes)
 ColorTarget = Texture.whlSFU and Mip.whlU and Layer.whlU and 
@@ -96,8 +104,19 @@ TransferPlace = Transfer.Raw[byt] and Offset.whlU and Pad.whlU [[C]] [[private]]
 BufferRegion = Memory.Raw[byt] and Offset.whlU and Size.whlU [[C]] [[private]]
 BufferBinding = Memory.Raw[byt] and Offset.whlU and Pad.whlU [[C]] [[private]]
 
+** a picture on the GC, like the depth texture (36 bytes)
+TextureInfo = Type.whl and Format.whl and Usage.whlU and Width.whlU and Height.whlU and Layers.whlU and Levels.whlU and Samples.whl and Props.whlU [[C]]
+
+** the depth texture a render pass uses, and what it starts at (32 bytes)
+DepthTarget = Texture.Raw[byt] and ClearDepth.dec and Load.whl and Store.whl and StencilLoad.whl and StencilStore.whl
+and Cycle.tog and ClearStencil.byt and Mip.byt and Layer.byt [[C]] [[private]]
+
+** a 4x4 matrix as the shader reads it: four rows of four decimals (64 bytes)
+Matrix = Row1.dec{4} and Row2.dec{4} and Row3.dec{4} and Row4.dec{4} [[C]]
+
 ** The window, and the 128 bytes SDL writes each event into 
-.Platform = Window.Raw[byt] and Events.Raw[byt] and Device.Raw[byt] and Swap.Raw[byt] and Pipeline.Raw[byt] and Shape.Raw[byt] and ShapeCorners.whl [[private]] { }
+.Platform = Window.Raw[byt] and Events.Raw[byt] and Device.Raw[byt] and Swap.Raw[byt] and Pipeline.Raw[byt] and Shape.Raw[byt] and ShapeCorners.whl and Depth.Raw[byt]
+and Width.whlU and Height.whlU and DepthWidth.whlU and DepthHeight.whlU [[private]] { }
 on[StartPlatform](title.text, w.whl, h.whl) > tog{
     [[trust]] {
         if not [!SDL_Init(whlU {{InitVideo}})] {
@@ -150,7 +169,7 @@ on[PollPlatform] > tog {
             [!strdup(src)] > code
             [!strdup("vmain")] > vmain
             [!strdup("fmain")] > fmain
-            ShaderInfo { CodeSize {{[!strlen(src)]}} Code{{code}} Entry{{vmain}} Format{{whlU {{ShaderMetal}}}} Stage{{StageVertex}} } > vinfo
+            ShaderInfo { CodeSize {{[!strlen(src)]}} Code{{code}} Entry{{vmain}} Format{{whlU {{ShaderMetal}}}} Stage{{StageVertex}} UniformBuffers{{whlU {{1}}}} } > vinfo
             ShaderInfo { CodeSize {{[!strlen(src)]}} Code{{code}} Entry{{fmain}} Format{{whlU {{ShaderMetal}}}} Stage{{StageFragment}} } > finfo
             [!SDL_CreateGPUShader(.Platform.Device, vinfo)] > vshader
             [!SDL_CreateGPUShader(.Platform.Device, finfo)] > fshader
@@ -182,6 +201,7 @@ on[PollPlatform] > tog {
                 VertexShader{{vshader}}
                 FragmentShader{{fshader}}
                 Input{{VertexInput { Buffers{{layoutBytes}} BufferCount{{whlU {{1}}}} Attributes{{partBytes}} AttributeCount{{whlU {{2}}}} }}}
+                Depth{{DepthStencil { Compare{{CompareLess}} DepthTest{{true}} DepthWrite{{true}} }}}
                 Targets{{TargetInfo { Colors{{colorBytes}} ColorCount{{whlU {{1}}}} }}}
             } > info
             [!SDL_CreateGPUGraphicsPipeline(.Platform.Device, info)] > .Platform.Pipeline
@@ -238,17 +258,37 @@ on[SendShape](corners.List[Vertex]) > tog {
     corners.Count > .Platform.ShapeCorners
     true > Return
 }
-** One frame: the window cleared to a color, the shape drawn, then shown
-on[DrawFrame](r.dec, g.dec, b.dec) {
+
+** the window's width divided by its height, for the camera's lens (1 before the first frame)
+on[Aspect] > dec {
+    if .Platform.Height(0) { 1.0 > Return }
+    dec {{.Platform.Width}} / dec {{.Platform.Height}} > Return
+}
+
+** One frame: the window cleared to a color, the shape drawn through a matrix, then shown
+on[DrawFrame](r.dec, g.dec, b.dec, view.Mat4) {
+    Matrix { Row1{{view.Row1}} Row2{{view.Row2}} Row3{{view.Row3}} Row4{{view.Row4}} } > m
     [[trust]] {
         [!SDL_AcquireGPUCommandBuffer(.Platform.Device)] > cmd
         if cmd(0) { Return }
         [!viewAs_.Platform.Swap(whlSFU)] > swap
-        if [!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, .Platform.Window, .Platform.Swap, none, none)] and not swap{1}(0) {
+        if [!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, .Platform.Window, .Platform.Swap, .Platform.Width, .Platform.Height)] and not swap{1}(0) {
+            ** the depth texture is the window's size: made the first time, and again when the window changes size
+            if .Platform.Depth(0) or not .Platform.DepthWidth(.Platform.Width) or not .Platform.DepthHeight(.Platform.Height) {
+                if not .Platform.Depth(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Depth)] }
+                TextureInfo { Format{{DepthFormat16}} Usage{{whlU {{UseAsDepth}}}} Width{{.Platform.Width}} Height{{.Platform.Height}}
+                    Layers{{whlU {{1}}}} Levels{{whlU {{1}}}} } > depthInfo
+                [!SDL_CreateGPUTexture(.Platform.Device, depthInfo)] > .Platform.Depth
+                .Platform.Width > .Platform.DepthWidth
+                .Platform.Height > .Platform.DepthHeight
+            }
             ColorTarget { Texture{{swap{1}}} R{{r}} G{{g}} B{{b}} A{{1.0}} Load{{LoadClear}} Store{{StoreKeep}} } > target
-            [!SDL_BeginGPURenderPass(cmd, target, whlU {{1}}, none)] > pass
+            DepthTarget { Texture{{.Platform.Depth}} ClearDepth{{1.0}} Load{{LoadClear}} Store{{StoreNothing}}
+                StencilLoad{{LoadNothing}} StencilStore{{StoreNothing}} } > depth
+            [!SDL_BeginGPURenderPass(cmd, target, whlU {{1}}, depth)] > pass
             if not .Platform.Pipeline(0) and not .Platform.Shape(0) {
                 [!SDL_BindGPUGraphicsPipeline(pass, .Platform.Pipeline)]
+                [!SDL_PushGPUVertexUniformData(cmd, whlU {{0}}, m, whlU {{64}})]
                 BufferBinding { Memory{{.Platform.Shape}} } > binding
                 [!SDL_BindGPUVertexBuffers(pass, whlU {{0}}, binding, whlU {{1}})]
                 [!SDL_DrawGPUPrimitives(pass, whlU {{.Platform.ShapeCorners}}, whlU {{1}}, whlU {{0}}, whlU {{0}})]
@@ -263,6 +303,7 @@ on[DrawFrame](r.dec, g.dec, b.dec) {
 
     on[StopPlatform] {
         [[trust]] {
+            if not .Platform.Depth(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Depth)] }
             if not .Platform.Shape(0) { [!SDL_ReleaseGPUBuffer(.Platform.Device, .Platform.Shape)] }
         if not .Platform.Pipeline(0) {
             [!SDL_ReleaseGPUGraphicsPipeline(.Platform.Device, .Platform.Pipeline)]
