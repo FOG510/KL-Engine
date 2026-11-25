@@ -1,0 +1,41 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Transforms
+{
+    float4x4 screen;
+    float4x4 world;
+};
+
+struct vmain_out
+{
+    float4 _entryPointOutput_color [[user(locn0)]];
+    float2 _entryPointOutput_uv [[user(locn1)]];
+    float3 _entryPointOutput_normal [[user(locn2)]];
+    float3 _entryPointOutput_place [[user(locn3)]];
+    float4 gl_Position [[position]];
+};
+
+struct vmain_in
+{
+    float3 input_position [[attribute(0)]];
+    float3 input_color [[attribute(1)]];
+    float2 input_uv [[attribute(2)]];
+    float3 input_normal [[attribute(3)]];
+};
+
+vertex vmain_out vmain(vmain_in in [[stage_in]], constant Transforms& _24 [[buffer(0)]])
+{
+    vmain_out out = {};
+    float4 _191 = float4(in.input_position, 1.0) * _24.screen;
+    _191.z = (_191.z + _191.w) * 0.5;
+    out.gl_Position = _191;
+    out._entryPointOutput_color = float4(in.input_color, 1.0);
+    out._entryPointOutput_uv = in.input_uv;
+    out._entryPointOutput_normal = (float4(in.input_normal, 0.0) * _24.world).xyz;
+    out._entryPointOutput_place = (float4(in.input_position, 1.0) * _24.world).xyz;
+    return out;
+}
+

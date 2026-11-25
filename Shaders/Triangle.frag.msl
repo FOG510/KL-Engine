@@ -1,0 +1,39 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Lighting
+{
+    float4 sunDir;
+    float4 sunColor;
+    float4 ambient;
+    float4 eye;
+    float4 look;
+};
+
+struct fmain_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+struct fmain_in
+{
+    float4 input_color [[user(locn0)]];
+    float2 input_uv [[user(locn1)]];
+    float3 input_normal [[user(locn2)]];
+    float3 input_place [[user(locn3)]];
+};
+
+fragment fmain_out fmain(fmain_in in [[stage_in]], constant Lighting& _47 [[buffer(0)]], texture2d<float> picture [[texture(0)]], sampler reader [[sampler(0)]])
+{
+    fmain_out out = {};
+    float4 _170 = picture.sample(reader, in.input_uv) * in.input_color;
+    float4 _152 = _170;
+    float3 _173 = fast::normalize(in.input_normal);
+    float3 _178 = fast::normalize(-_47.sunDir.xyz);
+    float _189 = fast::max(dot(_173, _178), 0.0);
+    out._entryPointOutput = float4((_170.xyz * (_47.ambient.xyz + (_47.sunColor.xyz * _189))) + (_47.sunColor.xyz * ((_189 > 0.0) ? (powr(fast::max(dot(_173, fast::normalize(_178 + fast::normalize(_47.eye.xyz - in.input_place))), 0.0), _47.look.x) * _47.look.y) : 0.0)), _152.w);
+    return out;
+}
+

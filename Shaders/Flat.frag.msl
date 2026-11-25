@@ -1,0 +1,22 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct fmain_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+struct fmain_in
+{
+    float4 input_color [[user(locn0)]];
+};
+
+fragment fmain_out fmain(fmain_in in [[stage_in]])
+{
+    fmain_out out = {};
+    out._entryPointOutput = in.input_color;
+    return out;
+}
+

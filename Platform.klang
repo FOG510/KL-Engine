@@ -1,4 +1,4 @@
-** ((this is the only file that talks to SDL3))
+** this is the only file that talks to SDL3
 
 ** SDL3's functions 
 Call SDL_Init(flags.whlU) > tog <SDL3>
