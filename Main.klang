@@ -3,13 +3,13 @@ Use.Platform
 Use.Model
 
 ** adds a square to a shape as two triangles: corners a, b, c, d go round counter-clockwise, seen from outside
-on[AddSquare_shape](a.dec{3}, b.dec{3}, c.dec{3}, d.dec{3}, col.dec{3}) {
-    Vertex { Pos{{a}} Col{{col}} } > shape
-    Vertex { Pos{{b}} Col{{col}} } > shape
-    Vertex { Pos{{c}} Col{{col}} } > shape
-    Vertex { Pos{{a}} Col{{col}} } > shape
-    Vertex { Pos{{c}} Col{{col}} } > shape
-    Vertex { Pos{{d}} Col{{col}} } > shape
+on[AddSquare_shape](a.dec{3}, b.dec{3}, c.dec{3}, d.dec{3}, col.dec{3}, n.dec{3}) {
+    Vertex { Pos{{a}} Col{{col}} Normal{{n}} } > shape
+    Vertex { Pos{{b}} Col{{col}} Normal{{n}} } > shape
+    Vertex { Pos{{c}} Col{{col}} Normal{{n}} } > shape
+    Vertex { Pos{{a}} Col{{col}} Normal{{n}} } > shape
+    Vertex { Pos{{c}} Col{{col}} Normal{{n}} } > shape
+    Vertex { Pos{{d}} Col{{col}} Normal{{n}} } > shape
 }
 
 ** the cube's 8 corners: left or right, bottom or top, back or front
@@ -24,21 +24,26 @@ dec{3} {{-0.5,  0.5,  0.5}} > ltf
 
 ** its 6 sides, each its own color
 List[Vertex] > cube
-[!AddSquare_cube(lbf, rbf, rtf, ltf, dec{3} {{1.0, 0.3, 0.3}})]     ** front, red
-[!AddSquare_cube(rbb, lbb, ltb, rtb, dec{3} {{0.3, 1.0, 0.3}})]     ** back, green
-[!AddSquare_cube(lbb, lbf, ltf, ltb, dec{3} {{0.3, 0.3, 1.0}})]     ** left, blue
-[!AddSquare_cube(rbf, rbb, rtb, rtf, dec{3} {{1.0, 1.0, 0.3}})]     ** right, yellow
-[!AddSquare_cube(ltf, rtf, rtb, ltb, dec{3} {{1.0, 0.3, 1.0}})]     ** top, pink
-[!AddSquare_cube(lbb, rbb, rbf, lbf, dec{3} {{0.3, 1.0, 1.0}})]     ** bottom, cyan
+[!AddSquare_cube(lbf, rbf, rtf, ltf, dec{3} {{1.0, 0.3, 0.3}}, dec{3} {{ 0.0, 0.0, 1.0}})]     ** front, red
+[!AddSquare_cube(rbb, lbb, ltb, rtb, dec{3} {{0.3, 1.0, 0.3}}, dec{3} {{ 0.0, 0.0, -1.0}})]     ** back, green
+[!AddSquare_cube(lbb, lbf, ltf, ltb, dec{3} {{0.3, 0.3, 1.0}}, dec{3} {{-1.0, 0.0, 0.0}})]     ** left, blue
+[!AddSquare_cube(rbf, rbb, rtb, rtf, dec{3} {{1.0, 1.0, 0.3}}, dec{3} {{1.0, 0.0, 0.0}})]     ** right, yellow
+[!AddSquare_cube(ltf, rtf, rtb, ltb, dec{3} {{1.0, 0.3, 1.0}}, dec{3} {{ 0.0, 1.0, 0.0}})]     ** top, pink
+[!AddSquare_cube(lbb, rbb, rbf, lbf, dec{3} {{0.3, 1.0, 1.0}}, dec{3} {{ 0.0, -1.0, 0.0}})]     ** bottom, cyan
 
 ** the cube turned 45 degrees a second
 on[Frame] {
     Time.SinceStart * 45.0 > angle
-    Mat4.Place(dec{3} {{0.0, 0.0, 0.0}}, Rotation.From(25.0, angle, 0.0), dec{3} {{1.0, 1.0, 1.0}}) > model
-    Mat4.Camera(dec{3} {{0.0, 1.0, 3.0}}, dec{3} {{0.0, 0.0, 0.0}}) > view
+    Mat4.Place(dec{3} {{0.0, 0.0, 0.0}}, Rotation.From(25.0, angle, 0.0), dec{3} {{1.0, 1.0, 1.0}}) > world
+    dec{3} {{0.0, 1.0, 3.0}} > eye
+    Mat4.Camera(eye, dec{3} {{0.0, 0.0, 0.0}}) > view
     Mat4.Lens(60.0, [!Aspect], 0.1, 100.0) > lens
-    lens * view * model > mvp
-    [!DrawFrame(0.1, 0.1, 0.2, mvp)]
+    lens * view * world > screen
+    
+    ** warm sun from above, to the left and in the front, and a little cool light everywhere else
+    Sun { Direction{{dec{3} {{0.5, -1.0, -0.6}}}} Color{{dec{3} {{1.0, 0.95, 0.85}}}} Ambient{{dec{3} {{0.2, 0.22, 0.28}}}} } > sun
+    Material { Shine{{32.0}} Gloss{{0.4}} } > look
+    [!DrawFrame(0.1, 0.1, 0.2, screen, world, eye, sun, look)]
 }
 
 if [!StartPlatform("Klang Engine", 1280, 720)] {

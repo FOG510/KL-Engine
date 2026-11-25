@@ -28,7 +28,7 @@ on[LoadModel](path.text) > Mesh {
             [!fail("Can't read the model {path}")]
         }
         [!km_corners] > count
-        [!malloc(whlSFU {{count * 32}})] > bytes
+        [!malloc(whlSFU {{count * 44}})] > bytes
         [!km_read(bytes)]
         [!viewAs_bytes(Vertex)] > slots
         for each i in 1 to count {

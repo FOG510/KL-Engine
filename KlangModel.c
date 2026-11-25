@@ -4,6 +4,7 @@
 #include "cgltf.h"
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -64,7 +65,22 @@ int km_load(const char *path) {
     load_picture(path);
     return 1;
 }
-
+// Makes a direction one unit long 
+static void unit(float *d) {
+    float length = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (length > 0) for (int c = 0; c < 3; c++) d[c] /= length;
+}
+//gives a triangles 3 corners (11 floats each) the way the triangle faces: out of the side it's corners go around counter clockwise
+static void face_normals(float *corners) {
+    float *a = corners, *b = corners + 11, *c = corners + 22;
+    float ab[3], ac[3], n[3];
+    for (int i = 0; i < 3; i++) { ab[i] = b[i] - a[i]; ac[i] = c[i] - a[i]; }
+    n[0] = ab[1] * ac[2] - ab[2] * ac[1];
+    n[1] = ab[2] * ac[0] - ab[0] * ac[2];
+    n[2] = ab[0] * ac[1] - ab[1] * ac[0];
+    unit(n);
+    for (int k = 0; k < 3; k++) for (int i = 0; i < 3; i++) corners[k * 11 + 8 + i] = n[i];
+}
 // How many corners one part of a mesh draws: its index count, or its corner count when it has no indices
 static cgltf_size part_corners(const cgltf_primitive *part) {
     if (part->type != cgltf_primitive_type_triangles) return 0;
@@ -87,7 +103,7 @@ int km_corners(void) {
     return (int)total;
 }
 
-// Writes every corner as 8 floats: its position, its color and where it sits on the picture (32 bytes each, like
+// Writes every corner as 11 floats: its position, its color and where it sits on the picture (32 bytes each, like
 // KeyLang's Vertex). Each corner is placed where its node puts it, then the whole model is sized to fit from -0.5 to
 // 0.5. The color is its material's base color, which the picture is multiplied by (white when it has none)
 void km_read(float *out) {
@@ -102,11 +118,12 @@ void km_read(float *out) {
         for (cgltf_size p = 0; p < node->mesh->primitives_count; p++) {
             cgltf_primitive *part = &node->mesh->primitives[p];
             cgltf_size count = part_corners(part);
-            cgltf_accessor *positions = 0, *spots = 0;
+            cgltf_accessor *positions = 0, *spots = 0, *normals = 0;
             for (cgltf_size a = 0; a < part->attributes_count; a++) {
                 cgltf_attribute *attribute = &part->attributes[a];
                 if (attribute->type == cgltf_attribute_type_position) positions = attribute->data;
                 if (attribute->type == cgltf_attribute_type_texcoord && attribute->index == 0) spots = attribute->data;
+                if (attribute->type == cgltf_attribute_type_normal) normals = attribute->data;
             }
             if (!positions) continue;
             float color[3] = { 1, 1, 1 };
@@ -115,18 +132,22 @@ void km_read(float *out) {
             }
             for (cgltf_size i = 0; i < count; i++) {
                 cgltf_size k = part->indices ? cgltf_accessor_read_index(part->indices, i) : i;
-                float v[3] = { 0, 0, 0 }, uv[2] = { 0, 0 };
+                float v[3] = { 0, 0, 0 }, uv[2] = { 0, 0 }, n[3] = { 0, 0, 0};
                 cgltf_accessor_read_float(positions, k, v, 3);
                 if (spots) cgltf_accessor_read_float(spots, k, uv, 2);
-                float *o = out + at * 8;
+                if (normals) cgltf_accessor_read_float(normals, k, n, 3);
+                float *o = out + at * 11;
                 for (int c = 0; c < 3; c++) {
                     o[c] = m[c] * v[0] + m[4 + c] * v[1] + m[8 + c] * v[2] + m[12 + c];
                     if (o[c] < low[c]) low[c] = o[c];
                     if (o[c] > high[c]) high[c] = o[c];
                     o[3 + c] = color[c];
+                    o[8 + c] = m[c] * n[0] + m[4 + c] * n[1] + m[8 + c] * n[2]; // turned, not moved
                 }
                 o[6] = uv[0];
                 o[7] = uv[1];
+                if (!normals && i % 3 == 2) face_normals(out + (at - 2) * 11);
+                unit(o + 8);
                 at++;
             }
         }
@@ -136,7 +157,7 @@ void km_read(float *out) {
     for (int c = 0; c < 3; c++) if (high[c] - low[c] > size) size = high[c] - low[c];
     if (size <= 0) size = 1;
     for (cgltf_size i = 0; i < at; i++) {
-        for (int c = 0; c < 3; c++) out[i * 8 + c] = (out[i * 8 + c] - (low[c] + high[c]) * 0.5f) / size;
+        for (int c = 0; c < 3; c++) out[i * 11 + c] = (out[i * 11 + c] - (low[c] + high[c]) * 0.5f) / size;
     }
 }
 
