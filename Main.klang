@@ -1,5 +1,6 @@
 ** Main.klang: Klang Engine
 Use.Platform
+Use.Model
 
 ** adds a square to a shape as two triangles: corners a, b, c, d go round counter-clockwise, seen from outside
 on[AddSquare_shape](a.dec{3}, b.dec{3}, c.dec{3}, d.dec{3}, col.dec{3}) {
@@ -42,7 +43,11 @@ on[Frame] {
 
 if [!StartPlatform("Klang Engine", 1280, 720)] {
     if [!StartDrawing("Shaders/Triangle.metal")] {
-        if [!SendShape(cube)] {
+        [!LoadModel("Models/Duck.glb")] > model else(why) {
+            [!show("{why}, so here's the cube")]
+            cube > model
+        }
+        if [!SendShape(model)] {
             on { [!Frame] } > redraw
             [!RedrawWhileResizing(redraw)]
             while [!PollPlatform] {

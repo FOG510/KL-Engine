@@ -1,0 +1,30 @@
+**((only file that talks to cgltf))
+
+**KlangModel.c's functions
+Call km_load(path.text) > whl <"KlangModel.c">
+Call km_corners() > whl <"KlangModel.c">
+Call km_read(out.Raw[byt]) <"KlangModel.c">
+Call km_free() <"KlangModel.c">
+Call malloc(size.whlSFU) > Raw[byt] <c>
+Call free(p.Raw[byt]) <c>
+
+** reads a .glb or .gltf file and gives back it's corners, every 3 one triangle, ready for SendShape
+on[LoadModel](path.text) > List[Vertex] {
+    List[Vertex] > corners
+    0 > count
+    [[trust]] {
+        if [!km_load(path)](0) {
+            [!fail("Can't read the model {path}")]
+        }
+        [!km_corners] > count
+        [!malloc(whlSFU {{count * 24}})] > bytes
+        [!km_read(bytes)]
+        [!viewAs_bytes(Vertex)] > slots
+        for each i in 1 to count {
+            slots{i} > corners
+        }
+        [!free(bytes)]
+        [!km_free]
+    }
+    corners > Return
+}
