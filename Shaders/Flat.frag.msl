@@ -11,12 +11,13 @@ struct fmain_out
 struct fmain_in
 {
     float4 input_color [[user(locn0)]];
+    float2 input_uv [[user(locn1)]];
 };
 
-fragment fmain_out fmain(fmain_in in [[stage_in]])
+fragment fmain_out fmain(fmain_in in [[stage_in]], texture2d<float> atlas [[texture(0)]], sampler reader [[sampler(0)]])
 {
     fmain_out out = {};
-    out._entryPointOutput = in.input_color;
+    out._entryPointOutput = in.input_color * atlas.sample(reader, in.input_uv);
     return out;
 }
 

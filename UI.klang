@@ -1,4 +1,5 @@
 ** the engine's UI, drawn as flat boxes on top of everything
+Use.Font
 
 **the colors (rounded and converted from HEX) 
 WindowColor = dec{4} {{0.110, 0.110, 0.122, 1.0}} ** #1c1c1f
@@ -15,20 +16,30 @@ TitleHeight = 28.0
 BorderSize = 1.0
 AccentSize = 2.0
 
+** where plain boxes read the atlas: inside the solid white square in its bottom-right corner, so they show their own color
+WhiteSpot = dec{2} {{0.996, 0.996}}
+
+** how far a panel's title sits in from its left edge
+TitleIndent = 10.0
+
 ** adds a box to the UI as two triangles
 on[AddBox_ui](x.dec, y.dec, w.dec, h.dec, col.dec{4}) {
-    FlatCorner { Pos{{dec{2} {{x, y}}}} Col{{col}} } > ui
-    FlatCorner { Pos{{dec{2} {{x + w, y}}}} Col{{col}} } > ui
-    FlatCorner { Pos{{dec{2} {{x + w, y + h}}}} Col{{col}} } > ui
-    FlatCorner { Pos{{dec{2} {{x, y}}}} Col{{col}} } > ui
-    FlatCorner { Pos{{dec{2} {{x + w, y + h}}}} Col{{col}} } > ui
-    FlatCorner { Pos{{dec{2} {{x, y + h}}}} Col{{col}} } > ui
+    FlatCorner { Pos{{dec{2} {{x, y}}}} Col{{col}} UV{{WhiteSpot}} } > ui
+    FlatCorner { Pos{{dec{2} {{x + w, y}}}} Col{{col}} UV{{WhiteSpot}} } > ui
+    FlatCorner { Pos{{dec{2} {{x + w, y + h}}}} Col{{col}} UV{{WhiteSpot}} } > ui
+    FlatCorner { Pos{{dec{2} {{x, y}}}} Col{{col}} UV{{WhiteSpot}} } > ui
+    FlatCorner { Pos{{dec{2} {{x + w, y + h}}}} Col{{col}} UV{{WhiteSpot}} } > ui
+    FlatCorner { Pos{{dec{2} {{x, y + h}}}} Col{{col}} UV{{WhiteSpot}} } > ui
 }
 
 **adds a panel.. its border, its title bar with the accent line along the top and its body
-on[AddPanel_ui](x.dec, y.dec, w.dec, h.dec) {
+on[AddPanel_ui](x.dec, y.dec, w.dec, h.dec, title.text) {
     [!AddBox_ui(x, y, w, h, BorderColor)]
     [!AddBox_ui(x + BorderSize, y + BorderSize, w - BorderSize * 2.0, TitleHeight, TitleColor)]
     [!AddBox_ui(x + BorderSize, y + BorderSize, w - BorderSize * 2.0, AccentSize, AccentColor)]
     [!AddBox_ui(x + BorderSize, y + BorderSize + TitleHeight, w - BorderSize * 2.0, h - TitleHeight - BorderSize * 2.0, PanelColor)] 
+
+    ** the title, in the middle of the title bar below the accent line
+    y + BorderSize + AccentSize + (TitleHeight - AccentSize - [!LineHeight]) / 2.0 > titleY
+    [!AddText_ui(title, x + TitleIndent, titleY, TextColor)]
 }

@@ -1,0 +1,70 @@
+** the only file that talks to stb_truetype
+
+**KlangFont.c's functions 
+Call kf_load(path.text, size.dec, density.dec) > whl <"KlangFont.c">
+Call kf_atlas_size() > whl <"KlangFont.c">
+Call kf_atlas_read(out.Raw[byt]) <"KlangFont.c">
+Call kf_line_height() > dec <"KlangFont.c">
+Call kf_width(t.text) > dec <"KlangFont.c">
+Call kf_layout(t.text, x.dec, y.dec, out.Raw[byt]) > whl <"KlangFont.c">
+Call malloc(size.whlSFU) > Raw[byt] <c>
+Call free(p.Raw[byt]) <c>
+
+**one corner of a letter as kf_layout writes it
+TextCorner = Pos.dec{2} and UV.dec{2} [[C]]
+
+**reads a font and gives it back to atlas(the picture all text is drawn from)
+on[LoadFont](path.text, size.dec, density.dec) > Picture {
+    Picture { } > atlas
+    [[trust]] {
+        if [!kf_load(path, size, density)](0) {
+            [!fail("Can't read the font {path}")]
+        }
+        [!kf_atlas_size] > side
+        [!malloc(whlSFU {{side * side * 4}})] > bytes
+        [!kf_atlas_read(bytes)]
+        [!viewAs_bytes(byt)] > pixels
+        for each i in 1 to side * side * 4 {
+            pixels{i} > atlas.Pixels
+        }
+        [!free(bytes)]
+        side > atlas.Width
+        side > atlas.Height
+    }
+    atlas > Return
+}
+
+**from one line of text to the next
+on[LineHeight] > dec {
+    0.0 > height
+    [[trust]] {
+        [!kf_line_height] > height
+    }
+    height > Return
+}
+
+**how wide the text is
+on[TextWidth](t.text) > dec {
+    0.0 > width
+    [[trust]] {
+        [!kf_width(t)] > width
+    }
+    width > Return
+}
+
+**adds text to the UI with it's top-left at x, y
+on[AddText_ui](t.text, x.dec, y.dec, col.dec{4}) {
+    [[trust]] {
+        [!kf_layout(t, x, y, none)] > count
+        if count(0) { Return }
+        [!malloc(whlSFU {{count * 16}})] > bytes
+        [!kf_layout(t, x, y, bytes)] > laid
+        [!viewAs_bytes(TextCorner)] > spots
+        for each i in 1 to count {
+            spots{i} > s
+            FlatCorner { Pos{{s.Pos}} Col{{col}} UV{{s.UV}} } > ui
+        }
+        [!free(bytes)]
+    }
+}
+

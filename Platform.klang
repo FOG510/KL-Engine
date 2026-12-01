@@ -7,6 +7,7 @@ Call SDL_CreateWindow(title.text, w.whl, h.whl, flags.whlSFU) > Raw[byt] <SDL3>
 Call SDL_PollEvent(event.Raw[whlU]) > tog <SDL3>
 Call SDL_DestroyWindow(window.Raw[byt]) <SDL3>
 Call SDL_GetWindowSize(window.Raw[byt], w.Ref[whl], h.Ref[whl]) > tog <SDL3>
+Call SDL_GetWindowPixelDensity(window.Raw[byt]) > dec <SDL3>
 Call SDL_Quit() <SDL3>
 Call malloc(size.whlSFU) > Raw[byt] <c>
 Call calloc(count.whlSFU, size.whlSFU) > Raw[byt] <c>
@@ -146,11 +147,11 @@ and Cycle.tog and ClearStencil.byt and Mip.byt and Layer.byt [[C]] [[private]]
 Matrix = Row1.dec{4} and Row2.dec{4} and Row3.dec{4} and Row4.dec{4} [[C]]
 
 ** the format a pipeline draws in, and how what it draws blends with whats already there(36bytes)
-ColorTargetDesc = Format.whl and SrcColor.whl and DstColor.whl and ColorOp.whl and SrcAlpha.whl and DstAlpha.byt and AlphaOp.whl and WriteMask.whl 
+ColorTargetDesc = Format.whl and SrcColor.whl and DstColor.whl and ColorOp.whl and SrcAlpha.whl and DstAlpha.whl and AlphaOp.whl and WriteMask.byt 
 and UseBlend.tog and UseWriteMask.tog and Pad1.byt and Pad2.byt and Pad3.byt and Pad4.byt and Pad5.byt [[C]]
 
 **one corner of a flat box
-FlatCorner = Pos.dec{2} and Col.dec{4} [[C]]
+FlatCorner = Pos.dec{2} and Col.dec{4} and UV.dec{2} [[C]]
 
 
 ** What the vertex shader gets each frame: the matrix to the screen, and the one into the world, which
@@ -169,7 +170,7 @@ Material = Shine.dec and Gloss.dec
 ** The window, and the 128 bytes SDL writes each event into 
 .Platform = Window.Raw[byt] and Events.Raw[byt] and Device.Raw[byt] and Swap.Raw[byt] and Pipeline.Raw[byt] and Shape.Raw[byt] and ShapeCorners.whl and Depth.Raw[byt]
 and Width.whlU and Height.whlU and DepthWidth.whlU and DepthHeight.whlU and Redraw.Act[] and Picture.Raw[byt] and Sampler.Raw[byt] and FlatPipeline.Raw[byt]
-and Flat.Raw[byt] and FlatTransfer.Raw[byt] and FlatRoom.whl [[private]] { } 
+and Flat.Raw[byt] and FlatTransfer.Raw[byt] and FlatRoom.whl and Atlas.Raw[byt] [[private]] { } 
 on[StartPlatform](title.text, w.whl, h.whl) > tog{
     [[trust]] {
         if not [!SDL_Init(whlU {{InitVideo}})] {
@@ -303,7 +304,7 @@ on[StartFlat](shader.text) > tog {
         [!strdup("vmain")] > vmain
         [!strdup("fmain")] > fmain
         ShaderInfo { CodeSize{{[!strlen(vsrc)]}} Code{{vcode}} Entry{{vmain}} Format{{whlU {{ShaderMetal}}}} Stage{{StageVertex}} UniformBuffers{{whlU {{1}}}} } > vinfo
-        ShaderInfo { CodeSize{{[!strlen(fsrc)]}} Code{{fcode}} Entry{{fmain}} Format{{whlU {{ShaderMetal}}}} Stage{{StageFragment}} } > finfo
+        ShaderInfo { CodeSize{{[!strlen(fsrc)]}} Code{{fcode}} Entry{{fmain}} Format{{whlU {{ShaderMetal}}}} Stage{{StageFragment}} Samplers{{whlU {{1}}}} } > finfo
         [!SDL_CreateGPUShader(.Platform.Device, vinfo)] > vshader
         [!SDL_CreateGPUShader(.Platform.Device, finfo)] > fshader
         [!free(vcode)]
@@ -325,17 +326,18 @@ on[StartFlat](shader.text) > tog {
         ** corners come 24 bytes apart: the position (2 decimals) at byte 0, the color (4) at byte 8
         [!calloc(whlSFU {{1}}, whlSFU {{16}})] > layoutBytes
         [!viewAs_layoutBytes(BufferLayout)] > layout
-        BufferLayout { Pitch{{whlU {{24}}}} Rate{{PerVertex}} } > layout{1}
-        [!calloc(whlSFU {{2}}, whlSFU {{16}})] > partBytes
+        BufferLayout { Pitch{{whlU {{32}}}} Rate{{PerVertex}} } > layout{1}
+        [!calloc(whlSFU {{3}}, whlSFU {{16}})] > partBytes
         [!viewAs_partBytes(VertexPart)] > parts
         VertexPart { Location{{whlU {{0}}}} Format{{TwoFloats}} Offset{{whlU {{0}}}} } > parts{1}
         VertexPart { Location{{whlU {{1}}}} Format{{FourFloats}} Offset{{whlU {{8}}}} } > parts{2}
+        VertexPart { Location{{whlU {{2}}}} Format{{TwoFloats}} Offset{{whlU {{24}}}} } > parts{3}
 
         ** it draws in the same render pass as the 3D, so it says the same depth format, but doesn't use it
         PipelineInfo {
             VertexShader{{vshader}}
             FragmentShader{{fshader}}
-            Input{{VertexInput { Buffers{{layoutBytes}} BufferCount{{whlU {{1}}}} Attributes{{partBytes}} AttributeCount{{whlU {{2}}}} }}}
+            Input{{VertexInput { Buffers{{layoutBytes}} BufferCount{{whlU {{1}}}} Attributes{{partBytes}} AttributeCount{{whlU {{3}}}} }}}
             Targets{{TargetInfo { Colors{{colorBytes}} ColorCount{{whlU {{1}}}} DepthFormat{{DepthFormat16}} HasDepth{{true}} }}}
         } > info
         [!SDL_CreateGPUGraphicsPipeline(.Platform.Device, info)] > .Platform.FlatPipeline
@@ -356,7 +358,7 @@ on[StartFlat](shader.text) > tog {
 ** each time, and only made bigger (twice what's needed) when they no longer fit. Its copy pass goes in its own
 ** command buffer, which the GPU runs before the frame's, since it's sent first
 on[SendFlat](ui.List[FlatCorner]) {
-    ui.Count * 24 > bytes
+    ui.Count * 32 > bytes
     if bytes(0) { Return }
     [[trust]] {
         if bytes(>.Platform.FlatRoom) {
@@ -432,11 +434,11 @@ on[SendShape](corners.List[Vertex]) > tog {
 
 ** sends a picture to the GC for the shape to be painted with; with no picture, one white pixel
 **so the the shape shows its own colors
-on[SendPicture](picture.Picture) > tog {
+on[SendPicture](picture.Picture, forUI.tog) > tog {
     if picture.Width(0) {
         Picture { Width{{1}} Height{{1}} } > white
         for each i in 1 to 4 { byt {{255}} > white.Pixels }
-        [!SendPicture(white)] > Return
+        [!SendPicture(white, forUI)] > Return
     }
     picture.Width * picture.Height * 4 > bytes
     [[trust]] {
@@ -471,8 +473,13 @@ on[SendPicture](picture.Picture) > tog {
         [!SDL_ReleaseGPUTransferBuffer(.Platform.Device, transfer)]
 
         ** the new picture replaces the one before
-        if not .Platform.Picture(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Picture)] }
-        texture > .Platform.Picture
+        if forUI {
+            if not .Platform.Atlas(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Atlas)] }
+            texture > .Platform.Atlas
+        } else {
+            if not.Platform.Picture(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Picture)] }
+            texture > .Platform.Picture
+        }
     }
     true > Return
 }
@@ -492,6 +499,14 @@ on[RedrawWhileResizing](draw.Act[]) {
     [[trust]] {
         [!SDL_AddEventWatch(WatchEvents, none)] > added
     }
+}
+** how many pixels make one point
+on[PixelDensity] > dec {
+    1.0 > density
+    [[trust]] {
+        [!SDL_GetWindowPixelDensity(.Platform.Window)] > density
+    }
+    density > Return
 }
 ** the window's width divided by its height, for the camera's lens (1 before the first frame)
 on[Aspect] > dec {
@@ -539,7 +554,7 @@ on[DrawFrame](r.dec, g.dec, b.dec, screen.Mat4, world.Mat4, eye.dec{3}, sun.Sun,
                 [!SDL_DrawGPUPrimitives(pass, whlU {{.Platform.ShapeCorners}}, whlU {{1}}, whlU {{0}}, whlU {{0}})]
             }
             ** the UI on top
-            if not .Platform.FlatPipeline(0) and not .Platform.Flat(0) and ui.Count(>0) {
+            if not .Platform.FlatPipeline(0) and not .Platform.Flat(0) and not .Platform.Atlas(0) and ui.Count(>0) {
                 0 > winW
                 0> winH
                 [!SDL_GetWindowSize(.Platform.Window, winW, winH)] > sized
@@ -549,6 +564,8 @@ on[DrawFrame](r.dec, g.dec, b.dec, screen.Mat4, world.Mat4, eye.dec{3}, sun.Sun,
                 [!SDL_PushGPUVertexUniformData(cmd, whlU {{0}}, flatTransforms, whlU {{128}})]
                 BufferBinding { Memory{{.Platform.Flat}} } > flatBinding
                 [!SDL_BindGPUVertexBuffers(pass, whlU {{0}}, flatBinding, whlU {{1}})]
+                SamplerBinding { Texture{{.Platform.Atlas}} Sampler{{.Platform.Sampler}} } > letters
+                [!SDL_BindGPUFragmentSamplers(pass, whlU {{0}}, letters, whlU {{1}})]
                 [!SDL_DrawGPUPrimitives(pass, whlU {{ui.Count}}, whlU {{1}}, whlU {{0}}, whlU {{0}})]
             }
             [!SDL_EndGPURenderPass(pass)]
@@ -575,6 +592,7 @@ on[DrawFrame](r.dec, g.dec, b.dec, screen.Mat4, world.Mat4, eye.dec{3}, sun.Sun,
             [!SDL_ReleaseGPUBuffer(.Platform.Device, .Platform.Flat)]
             [!SDL_ReleaseGPUTransferBuffer(.Platform.Device, .Platform.FlatTransfer)]
         }
+        if not .Platform.Atlas(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Atlas)] }
         [!SDL_ReleaseWindowFromGPUDevice(.Platform.Device, .Platform.Window)]
         [!SDL_DestroyGPUDevice(.Platform.Device)]
         [!free(.Platform.Swap)]

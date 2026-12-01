@@ -2,6 +2,7 @@
 Use.Platform
 Use.Model
 Use.UI
+Use.Font
 
 ** adds a square to a shape as two triangles: corners a, b, c, d go round counter-clockwise, seen from outside
 on[AddSquare_shape](a.dec{3}, b.dec{3}, c.dec{3}, d.dec{3}, col.dec{3}, n.dec{3}) {
@@ -46,17 +47,23 @@ on[Frame] {
     Material { Shine{{32.0}} Gloss{{0.4}} } > look
     ** the UI
     List[FlatCorner] > ui
-    [!AddPanel_ui(40.0, 40.0, 360.0, 240.0)]
+    [!AddPanel_ui(40.0, 40.0, 360.0, 240.0, "Editor")]
     [!DrawFrame(WindowColor.X, WindowColor.Y, WindowColor.Z, screen, world, eye, sun, look, ui)]
 }
 
 if [!StartPlatform("Klang Engine", 1280, 720)] {
     if [!StartDrawing("Shaders/Triangle")] and [!StartFlat("Shaders/Flat")] {
+        ** the font
+        [!LoadFont("Fonts/Inter.ttf", 16.0, [!PixelDensity])] > atlas else(why) {
+            [!show("{why}, so there's no text")]
+            Picture { } > atlas
+        }
+        [!SendPicture(atlas, true)] > sentAtlas
         [!LoadModel("Models/Duck.glb")] > model else(why) {
             [!show("{why}, so here's the cube")]
             Mesh { Corners{{cube}} } > model
         }
-        if [!SendShape(model.Corners)] and [!SendPicture(model.Look)] {
+        if [!SendShape(model.Corners)] and [!SendPicture(model.Look, false)] {
             on { [!Frame] } > redraw
             [!RedrawWhileResizing(redraw)]
             while [!PollPlatform] {
