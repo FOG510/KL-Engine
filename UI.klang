@@ -1,4 +1,5 @@
 ** the engine's UI, drawn as flat boxes on top of everything
+Use.Platform
 Use.Font
 
 **the colors (rounded and converted from HEX) 
@@ -33,13 +34,147 @@ on[AddBox_ui](x.dec, y.dec, w.dec, h.dec, col.dec{4}) {
 }
 
 **adds a panel.. its border, its title bar with the accent line along the top and its body
-on[AddPanel_ui](x.dec, y.dec, w.dec, h.dec, title.text) {
+on[AddPanel_ui](x.dec, y.dec, w.dec, h.dec, title.text, front.tog) {
     [!AddBox_ui(x, y, w, h, BorderColor)]
     [!AddBox_ui(x + BorderSize, y + BorderSize, w - BorderSize * 2.0, TitleHeight, TitleColor)]
     [!AddBox_ui(x + BorderSize, y + BorderSize, w - BorderSize * 2.0, AccentSize, AccentColor)]
     [!AddBox_ui(x + BorderSize, y + BorderSize + TitleHeight, w - BorderSize * 2.0, h - TitleHeight - BorderSize * 2.0, PanelColor)] 
+    if front {
+        [!AddBox_ui(x + BorderSize, y + BorderSize, w - BorderSize * 2.0, AccentSize, AccentColor)]
+    }
 
     ** the title, in the middle of the title bar below the accent line
     y + BorderSize + AccentSize + (TitleHeight - AccentSize - [!LineHeight]) / 2.0 > titleY
     [!AddText_ui(title, x + TitleIndent, titleY, TextColor)]
+}
+
+
+** a panel on the canvas: where it is and its size
+Panel = X.dec and Y.dec and W.dec and H.dec and Title.text
+
+**which edges of a panel the mouse is on
+Edges = Left.tog and Right.tog and Top.tog and Bottom.tog
+
+**the canvas: its panels from back to front
+.Canvas = Panels.List[Panel] and Held.tog and Moving.tog and Pull.Edges and FromX.dec and FromY.dec and StartX.dec and StartY.dec and StartW.dec and StartH.dec { }
+
+** how close to an edge the mouse has to be to pull the panel
+EdgeGrab = 6.0
+SmallestW = 160.0
+SmallestH = 80.0
+
+** adds a panel to the canvas, in front of the others 
+on[AddPanelToCanvas](x.dec, y.dec, w.dec, h.dec, title.text) {
+    Panel { X{{x}} Y{{y}} W{{w}} H{{h}} Title{{title}} } > .Canvas.Panels
+}
+
+** the panel under the mouse.. the front is where they overlap
+on[PanelAt](mx.dec, my.dec) > whl {
+    0 > found
+    for each i in 1 to .Canvas.Panels.Count {
+        .Canvas.Panels{i} > p
+        if not mx(<p.X) and not mx(>p.X + p.W) and not my(<p.Y) and not my(>p.Y + p.H) { i > found }
+    }
+    found > Return
+} 
+
+** which of a panel's edges the mouse is on
+on[EdgesAt](p.Panel, mx.dec, my.dec) > Edges {
+    Edges { Left{{mx(<p.X + EdgeGrab)}} Right{{mx(>p.X + p.W - EdgeGrab)}} Top{{my(<p.Y + EdgeGrab)}} Bottom{{my(>p.Y + p.H - EdgeGrab)}} } > Return
+
+}
+
+**the pointer's shape for pulling some edges 
+on[CursorFor](e.Edges) > whl {
+    if (e.Left and e.Top) or (e.Right and e.Bottom) { CursorNWSE > Return }
+    if (e.Right and e.Top) or (e.Left and e.Bottom) { CursorNESW > Return }
+    if e.Left or e.Right { CursorEW > Return }
+    if e.Top or e.Bottom { CursorNS > Return }
+    CursorArrow > Return
+}
+
+** keeps panel number i inside a space of size points ((window))
+on[KeepInside](i.whl, size.dec{2}) {
+    .Canvas.Panels{i} > p
+    if p.W(>size.X) { size.X > p.W }
+    if p.H(>size.Y) { size.Y > p.H }
+    if p.X(>size.X - p.W) { size.X - p.W > p.X }
+    if p.Y(>size.Y - p.H) { size.Y - p.H > p.Y }
+    if p.X(<0.0) { 0.0 > p.X }
+    if p.Y(<0.0) { 0.0 > p.Y }
+}
+
+** one frame of the canvas: the mouse picks up the panel under it (bringing it to the front) by its
+**title bar or its edges, moves or resizes it while the button is down.. and every panel stays inside it 
+on[UpdateCanvas](mouse.Pointer, size.dec{2}) {
+    if mouse.Pressed {
+        [!PanelAt(mouse.X, mouse.Y)] > i
+        if not i(0) {
+            ** to the front 
+            .Canvas.Panels{i} > .Canvas.Panels
+            .Canvas.Panels{.Canvas.Panels.Count} > p
+            [!EdgesAt(p, mouse.X, mouse.Y)] > .Canvas.Pull
+            .Canvas.Pull > e
+            not (e.Left or e.Right or e.Top or e.Bottom) and mouse.Y(<p.Y + TitleHeight) > .Canvas.Moving
+            .Canvas.Moving or e.Left or e.Right or e.Top or e.Bottom > .Canvas.Held
+            mouse.X > .Canvas.FromX
+            mouse.Y > .Canvas.FromY
+            p.X > .Canvas.StartX
+            p.Y > .Canvas.StartY
+            p.W > .Canvas.StartW
+            p.H > .Canvas.StartH
+        }
+    }
+    if mouse.Released { false > .Canvas.Held }
+
+    if .Canvas.Held {
+        .Canvas.Panels{.Canvas.Panels.Count} > p
+        mouse.X - .Canvas.FromX > dx
+        mouse.Y - .Canvas.FromY > dy
+        if .Canvas.Moving {
+            .Canvas.StartX + dx > p.X
+            .Canvas.StartY + dy > p.Y
+        }
+
+        ** a left or top edge moves the panel too, so its other edge stays put
+        if .Canvas.Pull.Left {
+            .Canvas.StartW - dx > p.W
+            if p.W(<SmallestW) { SmallestW > p.W }
+            .Canvas.StartX + .Canvas.StartW - p.W > p.X
+        }
+        if .Canvas.Pull.Right {
+            .Canvas.StartW + dx > p.W
+            if p.W(<SmallestW) { SmallestW > p.W }
+        }
+        if .Canvas.Pull.Top {
+            .Canvas.StartH - dy > p.H
+            if p.H(<SmallestH) { SmallestH > p.H }
+            .Canvas.StartY + .Canvas.StartH - p.H > p.Y
+        }
+        if .Canvas.Pull.Bottom {
+            .Canvas.StartH + dy > p.H
+            if p.H(<SmallestH) { SmallestH > p.H }
+        }
+        [!ShowCursor([!CursorFor(.Canvas.Pull)])]
+    } else {
+        ** no holding, pointer shows what edge it WOULD pull
+        [!PanelAt(mouse.X, mouse.Y)] > under
+        CursorArrow > shape
+        if not under(0) {
+            .Canvas.Panels{under} > p
+            [!CursorFor([!EdgesAt(p, mouse.X, mouse.Y)])] > shape
+        }
+        [!ShowCursor(shape)]
+    }
+    for each i in 1 to .Canvas.Panels.Count {
+        [!KeepInside(i, size)]
+    }
+}
+
+** adds every panel on the canvas to the UI, back to front, the front one with the accent line
+on[AddCanvas_ui] {
+    for each i in 1 to .Canvas.Panels.Count {
+        .Canvas.Panels{i} > p
+        [!AddPanel_ui(p.X, p.Y, p.W, p.H, p.Title, i(.Canvas.Panels.Count))]
+    }
 }

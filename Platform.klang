@@ -8,12 +8,16 @@ Call SDL_PollEvent(event.Raw[whlU]) > tog <SDL3>
 Call SDL_DestroyWindow(window.Raw[byt]) <SDL3>
 Call SDL_GetWindowSize(window.Raw[byt], w.Ref[whl], h.Ref[whl]) > tog <SDL3>
 Call SDL_GetWindowPixelDensity(window.Raw[byt]) > dec <SDL3>
+Call SDL_CreateSystemCursor(shape.whl) > Raw[byt] <SDL3>
+Call SDL_SetCursor(cursor.Raw[byt]) > tog <SDL3>
+Call SDL_DestroyCursor(cursor.Raw[byt]) <SDL3>
 Call SDL_Quit() <SDL3>
 Call malloc(size.whlSFU) > Raw[byt] <c>
 Call calloc(count.whlSFU, size.whlSFU) > Raw[byt] <c>
 Call strdup(t.text) > Raw[byt] <c>
 Call strlen(t.text) > whlSFU <c>
 Call free(p.Raw[byt]) <c>
+
 ** SDL GPU functions
 Call SDL_CreateGPUDevice(formats.whlU, debug.tog, name.Raw[byt]) > Raw[byt] <SDL3>
 Call SDL_ClaimWindowForGPUDevice(device.Raw[byt], window.Raw[byt]) > tog <SDL3>
@@ -24,6 +28,7 @@ Call SDL_EndGPURenderPass(pass.Raw[byt]) <SDL3>
 Call SDL_SubmitGPUCommandBuffer(cmd.Raw[byt]) > tog <SDL3>
 Call SDL_ReleaseWindowFromGPUDevice(device.Raw[byt], window.Raw[byt]) <SDL3>
 Call SDL_DestroyGPUDevice(device.Raw[byt]) <SDL3>
+
 ** SDL shader and pipeline functions
 Call SDL_CreateGPUShader(device.Raw[byt], info.Ref[ShaderInfo]) > Raw[byt] <SDL3>
 Call SDL_ReleaseGPUShader(device.Raw[byt], shader.Raw[byt]) <SDL3>
@@ -32,6 +37,7 @@ Call SDL_ReleaseGPUGraphicsPipeline(device.Raw[byt], pipeline.Raw[byt]) <SDL3>
 Call SDL_BindGPUGraphicsPipeline(pass.Raw[byt], pipeline.Raw[byt]) <SDL3>
 Call SDL_DrawGPUPrimitives(pass.Raw[byt], vertices.whlU, instances.whlU, firstVertex.whlU, firstInstance.whlU) <SDL3>
 Call SDL_CreateGPUGraphicsPipeline(device.Raw[byt], info.Ref[PipelineInfo]) > Raw[byt] <SDL3>
+
 ** SDL buffer functions: memory on the graphics card, and getting stuff into it
 Call SDL_CreateGPUBuffer(device.Raw[byt], info.Ref[BufferInfo]) > Raw[byt] <SDL3>
 Call SDL_ReleaseGPUBuffer(device.Raw[byt], buffer.Raw[byt]) <SDL3>
@@ -43,16 +49,19 @@ Call SDL_BeginGPUCopyPass(cmd.Raw[byt]) > Raw[byt] <SDL3>
 Call SDL_UploadToGPUBuffer(copy.Raw[byt], from.Ref[TransferPlace], into.Ref[BufferRegion], cycle.tog) <SDL3>
 Call SDL_EndGPUCopyPass(copy.Raw[byt]) <SDL3>
 Call SDL_BindGPUVertexBuffers(pass.Raw[byt], firstSlot.whlU, bindings.Ref[BufferBinding], count.whlU) <SDL3>
+
 ** SDL's texture and uniform functions: the depth texture, and data sent to the shader each frame
 Call SDL_CreateGPUTexture(device.Raw[byt], info.Ref[TextureInfo]) > Raw[byt] <SDL3>
 Call SDL_ReleaseGPUTexture(device.Raw[byt], texture.Raw[byt]) <SDL3>
 Call SDL_PushGPUVertexUniformData(cmd.Raw[byt], slot.whlU, data.Ref[Transforms], length.whlU) <SDL3>
 Call SDL_PushGPUFragmentUniformData(cmd.Raw[byt], slot.whlU, data.Ref[Lighting], length.whlU) <SDL3>
+
 **SDL's picture functions: Sampler
 Call SDL_CreateGPUSampler(device.Raw[byt], info.Ref[SamplerInfo]) > Raw[byt] <SDL3>
 Call SDL_ReleaseGPUSampler(device.Raw[byt], sampler.Raw[byt]) <SDL3>
 Call SDL_UploadToGPUTexture(copy.Raw[byt], from.Ref[PictureTransfer], into.Ref[PictureRegion], cycle.tog) <SDL3>
 Call SDL_BindGPUFragmentSamplers(pass.Raw[byt], firstSlot.whlU, bindings.Ref[SamplerBinding], count.whlU) <SDL3>
+
 ** SDL's event watch: an action of ours that SDL calls for every event, even while macOS is resizing the window
 Call SDL_AddEventWatch(watch.Act[Raw[byt], Raw[whlU] > tog], data.Raw[byt]) > tog <SDL3>
 
@@ -63,6 +72,15 @@ EventQuit = 256
 EventKeyDown = 768
 EventExposed = 516
 ScanEscape = 41
+EventMouseMotion = 1024
+EventMouseDown = 1025
+EventMouseUp = 1026
+MouseLeft = 1
+CursorArrow = 0
+CursorNWSE = 5
+CursorNESW = 6
+CursorEW = 7
+CursorNS = 8
 ShaderMetal = 16
 LoadClear = 1
 StoreKeep = 0
@@ -170,7 +188,12 @@ Material = Shine.dec and Gloss.dec
 ** The window, and the 128 bytes SDL writes each event into 
 .Platform = Window.Raw[byt] and Events.Raw[byt] and Device.Raw[byt] and Swap.Raw[byt] and Pipeline.Raw[byt] and Shape.Raw[byt] and ShapeCorners.whl and Depth.Raw[byt]
 and Width.whlU and Height.whlU and DepthWidth.whlU and DepthHeight.whlU and Redraw.Act[] and Picture.Raw[byt] and Sampler.Raw[byt] and FlatPipeline.Raw[byt]
-and Flat.Raw[byt] and FlatTransfer.Raw[byt] and FlatRoom.whl and Atlas.Raw[byt] [[private]] { } 
+and Flat.Raw[byt] and FlatTransfer.Raw[byt] and FlatRoom.whl and Atlas.Raw[byt] and MouseX.dec and MouseY.dec and MouseDown.tog and MousePressed.tog 
+and MouseReleased.tog and CursorArrowShape.Raw[byt] and CursorNWSEShape.Raw[byt] and CursorNESWShape.Raw[byt] and CursorEWShape.Raw[byt] and CursorNSShape.Raw[byt] and Cursor.whl [[private]] { } 
+
+** the mouse pointer
+Pointer = X.dec and Y.dec and Down.tog and Pressed.tog and Released.tog
+
 on[StartPlatform](title.text, w.whl, h.whl) > tog{
     [[trust]] {
         if not [!SDL_Init(whlU {{InitVideo}})] {
@@ -193,6 +216,13 @@ on[StartPlatform](title.text, w.whl, h.whl) > tog{
         }
         [!malloc(whlSFU {{128}})] > .Platform.Events
         [!malloc(whlSFU {{8}})] > .Platform.Swap
+
+        ** mouse pointer shapes
+        [!SDL_CreateSystemCursor(CursorArrow)] > .Platform.CursorArrowShape
+        [!SDL_CreateSystemCursor(CursorNWSE)] > .Platform.CursorNWSEShape
+        [!SDL_CreateSystemCursor(CursorNESW)] > .Platform.CursorNESWShape
+        [!SDL_CreateSystemCursor(CursorEW)] > .Platform.CursorEWShape
+        [!SDL_CreateSystemCursor(CursorNS)] > .Platform.CursorNSShape
     }
     true > Return
 }
@@ -200,11 +230,30 @@ on[StartPlatform](title.text, w.whl, h.whl) > tog{
 ** reads what happened since the last frame. false when it's time to quit
 on[PollPlatform] > tog {
     true > open
+    false > .Platform.MousePressed
+    false > .Platform.MouseReleased
     [[trust]] {
         [!viewAs_.Platform.Events(whlU)] > event 
+        [!viewAs_.Platform.Events(dec)] > places
+        [!viewAs_.Platform.Events(byt)] > bytes
         while [!SDL_PollEvent(event)] {
             event{1} > kind 
             if kind(EventQuit) { false > open }
+            ** the mouse
+            if kind(EventMouseMotion) {
+                places{8} > .Platform.MouseX
+                places{9} > .Platform.MouseY
+            }
+            if kind(EventMouseDown) and bytes{25}(MouseLeft) {
+                places{8} > .Platform.MouseX
+                places{9} > .Platform.MouseY
+                true > .Platform.MouseDown
+                true > .Platform.MousePressed
+            }
+            if kind(EventMouseUp) and bytes{25}(MouseLeft) {
+                false > .Platform.MouseDown
+                true > .Platform.MouseReleased
+            }
             if kind(EventKeyDown) and event{7}(ScanEscape) {
                 false > open }
             }
@@ -500,6 +549,36 @@ on[RedrawWhileResizing](draw.Act[]) {
         [!SDL_AddEventWatch(WatchEvents, none)] > added
     }
 }
+
+** the mouse pointer as of the last PollPlatform
+on[ReadPointer] > Pointer {
+    Pointer { X{{.Platform.MouseX}} Y{{.Platform.MouseY}} Down{{.Platform.MouseDown}} Pressed{{.Platform.MousePressed}} Released{{.Platform.MouseReleased}} } > Return
+}
+
+** the window's size in points
+on[WindowSize] > dec{2} {
+    0 > w
+    0 > h
+    [[trust]] {
+        [!SDL_GetWindowSize(.Platform.Window, w, h)] > sized
+    }   
+    dec{2} {{dec {{w}}, dec {{h}}}} > Return
+}
+
+** gives the mouse pointer a shape
+on[ShowCursor](shape.whl) {
+    if shape(.Platform.Cursor) { Return }
+    shape > .Platform.Cursor
+    [[trust]] {
+        .Platform.CursorArrowShape > cursor
+        if shape(CursorNWSE) { .Platform.CursorNWSEShape > cursor }
+        if shape(CursorNESW) { .Platform.CursorNESWShape > cursor }
+        if shape(CursorEW) { .Platform.CursorEWShape > cursor }
+        if shape(CursorNS) { .Platform.CursorNSShape > cursor }
+        [!SDL_SetCursor(cursor)] > shown
+       
+    }
+}
 ** how many pixels make one point
 on[PixelDensity] > dec {
     1.0 > density
@@ -593,6 +672,11 @@ on[DrawFrame](r.dec, g.dec, b.dec, screen.Mat4, world.Mat4, eye.dec{3}, sun.Sun,
             [!SDL_ReleaseGPUTransferBuffer(.Platform.Device, .Platform.FlatTransfer)]
         }
         if not .Platform.Atlas(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Atlas)] }
+        [!SDL_DestroyCursor(.Platform.CursorArrowShape)]
+        [!SDL_DestroyCursor(.Platform.CursorNWSEShape)]
+        [!SDL_DestroyCursor(.Platform.CursorNESWShape)]
+        [!SDL_DestroyCursor(.Platform.CursorEWShape)]
+        [!SDL_DestroyCursor(.Platform.CursorNSShape)]
         [!SDL_ReleaseWindowFromGPUDevice(.Platform.Device, .Platform.Window)]
         [!SDL_DestroyGPUDevice(.Platform.Device)]
         [!free(.Platform.Swap)]

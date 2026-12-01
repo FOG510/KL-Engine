@@ -46,8 +46,9 @@ on[Frame] {
     Sun { Direction{{dec{3} {{0.5, -1.0, -0.6}}}} Color{{dec{3} {{1.0, 0.95, 0.85}}}} Ambient{{dec{3} {{0.2, 0.22, 0.28}}}} } > sun
     Material { Shine{{32.0}} Gloss{{0.4}} } > look
     ** the UI
+    [!UpdateCanvas([!ReadPointer], [!WindowSize])]
     List[FlatCorner] > ui
-    [!AddPanel_ui(40.0, 40.0, 360.0, 240.0, "Editor")]
+    [!AddCanvas_ui]
     [!DrawFrame(WindowColor.X, WindowColor.Y, WindowColor.Z, screen, world, eye, sun, look, ui)]
 }
 
@@ -59,6 +60,9 @@ if [!StartPlatform("Klang Engine", 1280, 720)] {
             Picture { } > atlas
         }
         [!SendPicture(atlas, true)] > sentAtlas
+        ** two panels to mess with
+        [!AddPanelToCanvas(40.0, 40.0, 360.0, 240.0, "Editor")]
+        [!AddPanelToCanvas(440.0, 60.0, 240.0, 320.0, "Hierarchy")]
         [!LoadModel("Models/Duck.glb")] > model else(why) {
             [!show("{why}, so here's the cube")]
             Mesh { Corners{{cube}} } > model
