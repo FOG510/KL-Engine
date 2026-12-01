@@ -2,7 +2,7 @@
 Use.Platform
 Use.Font
 
-**the colors (rounded and converted from HEX) 
+**all colors (rounded and converted from HEX) 
 WindowColor = dec{4} {{0.110, 0.110, 0.122, 1.0}} ** #1c1c1f
 PanelColor = dec{4} {{0.169, 0.169, 0.196, 1.0}} ** #2b2b32
 TitleColor = dec{4} {{0.208, 0.208, 0.239, 1.0}} ** #35353d
@@ -33,19 +33,128 @@ on[AddBox_ui](x.dec, y.dec, w.dec, h.dec, col.dec{4}) {
     FlatCorner { Pos{{dec{2} {{x, y + h}}}} Col{{col}} UV{{WhiteSpot}} } > ui
 }
 
-**adds a panel.. its border, its title bar with the accent line along the top and its body
+** the title bars top and bottom colors / and the line under it
+TitleTopColor = dec{4} {{0.255, 0.255, 0.290, 1.0}} ** #41414a
+TitleBottomColor = dec{4} {{0.184, 0.184, 0.212, 1.0}} ** #2f2f36
+TitleLineColor = dec{4} {{0.122, 0.122, 0.141, 1.0}} ** #1f1f24
+
+** how far each top corner is cut in at 45 degrees, and how far the front panels glow reaches
+CutSize = 8.0
+GlowSize = 7.0
+
+** how strong the glow is 
+GlowOut = 0.55
+GlowIn = 0.3
+
+** how much longer a 45 degree line is than it is wide
+Slant = 1.414
+
+** a color made see-through
+on[Fade](col.dec{4}, solid.dec) > dec{4} {
+    dec{4} {{col.X, col.Y, col.Z, solid}} > Return
+}
+
+** between 2 colors
+on[Blend](a.dec{4}, b.dec{4}, t.dec) > dec{4} {
+    a + (b - a) * t > Return
+}
+
+** adds a triangle to the UI, each corner with its own color
+on[AddTriangle_ui](a.dec{2}, b.dec{2}, c.dec{2}, ca.dec{4}, cb.dec{4}, cc.dec{4}) {
+    FlatCorner { Pos{{a}} Col{{ca}} UV{{WhiteSpot}} } > ui
+    FlatCorner { Pos{{b}} Col{{cb}} UV{{WhiteSpot}} } > ui
+    FlatCorner { Pos{{c}} Col{{cc}} UV{{WhiteSpot}} } > ui
+}
+
+**adds a 4 sided shape with its corners 
+on[AddQuad_ui](a.dec{2}, b.dec{2}, c.dec{2}, d.dec{2}, ca.dec{4}, cb.dec{4}, cc.dec{4}, cd.dec{4}) {
+    [!AddTriangle_ui(a, b, c, ca, cb, cc)]
+    [!AddTriangle_ui(a, c, d, ca, cc, cd)]
+}
+
+** adds a box with its top corners cut off (45 degrees)
+on[AddCutBox_ui](x.dec, y.dec, w.dec, h.dec, cut.dec, col.dec{4}) {
+    dec{2} {{x + cut, y}} > a
+    dec{2} {{x + w - cut, y}} > b
+    dec{2} {{x + w, y + cut}} > c
+    dec{2} {{x, y + cut}} > d
+    [!AddQuad_ui(a, b, c, d, col, col, col, col)]
+    [!AddBox_ui(x, y + cut, w, h - cut, col)]
+
+}
+
+** the front panels glow outside it
+on[AddGlow_ui](x.dec, y.dec, w.dec) {
+    [!Fade(AccentColor, GlowOut)] > strong
+    [!Fade(AccentColor, 0.0)] > clear
+    GlowSize / Slant > g
+
+    ** where the line turns
+    dec{2} {{x + CutSize, y}} > topLeft
+    dec{2} {{x + w - CutSize, y}} > topRight
+    dec{2} {{x, y + CutSize}} > sideLeft
+    dec{2} {{x + w, y + CutSize}} > sideRight
+
+    **above the top
+    dec{2} {{x + CutSize, y - GlowSize}} > aboveLeft
+    dec{2} {{x + w - CutSize, y - GlowSize}} > aboveRight
+    [!AddQuad_ui(aboveLeft, aboveRight, topRight, topLeft, clear, clear, strong, strong)]
+
+    ** out from each cut corner, along its slant
+    dec{2} {{x - g, y + CutSize - g}} > outSideLeft
+    dec{2} {{x + CutSize - g, y - g}} > outTopLeft
+    [!AddQuad_ui(outSideLeft, outTopLeft, topLeft, sideLeft, clear, clear, strong, strong)]
+    [!AddTriangle_ui(topLeft, outTopLeft, aboveLeft, strong, clear, clear)]
+    dec{2} {{x + w - CutSize + g, y - g}} > outTopRight
+    dec{2} {{x + w + g, y + CutSize - g}} > outSideRight
+    [!AddQuad_ui(outTopRight, outSideRight, sideRight, topRight, clear, clear, strong, strong)]
+    [!AddTriangle_ui(topRight, aboveRight, outTopRight, strong, clear, clear)]
+}
+
+** adds a panel: its outlines with the top corners cut with a title bar that fades from lighter to darker
 on[AddPanel_ui](x.dec, y.dec, w.dec, h.dec, title.text, front.tog) {
-    [!AddBox_ui(x, y, w, h, BorderColor)]
-    [!AddBox_ui(x + BorderSize, y + BorderSize, w - BorderSize * 2.0, TitleHeight, TitleColor)]
-    [!AddBox_ui(x + BorderSize, y + BorderSize, w - BorderSize * 2.0, AccentSize, AccentColor)]
-    [!AddBox_ui(x + BorderSize, y + BorderSize + TitleHeight, w - BorderSize * 2.0, h - TitleHeight - BorderSize * 2.0, PanelColor)] 
+    **outline
+    if front { [!AddGlow_ui(x, y, w)] }
+    [!AddCutBox_ui(x, y, w, h, CutSize, BorderColor)]
+    BorderSize > top
     if front {
-        [!AddBox_ui(x + BorderSize, y + BorderSize, w - BorderSize * 2.0, AccentSize, AccentColor)]
+        [!AddCutBox_ui(x, y, w, CutSize + AccentSize, CutSize, AccentColor)]
+        AccentSize > top
     }
 
-    ** the title, in the middle of the title bar below the accent line
+    ** the title bar, inside the outline (under the purple line on the front panel)
+    x + CutSize + top * (Slant - 1.0) > leftX
+    x + w - CutSize - top * (Slant - 1.0) > rightX
+    y + CutSize + top * Slant - BorderSize > cutY
+    y + BorderSize + TitleHeight > barBottom
+    dec{2} {{leftX, y + top}} > barTopLeft
+    dec{2} {{rightX, y + top}} > barTopRight
+    dec{2} {{x + BorderSize, cutY}} > barCutLeft
+    dec{2} {{x + w - BorderSize, cutY}} > barCutRight
+    dec{2} {{x + BorderSize, barBottom}} > barBottomLeft
+    dec{2} {{x + w - BorderSize, barBottom}} > barBottomRight
+    [!Blend(TitleTopColor, TitleBottomColor, (cutY - y - top) / (barBottom - y - top))] > middle
+    [!AddQuad_ui(barTopLeft, barTopRight, barCutRight, barCutLeft, TitleTopColor, TitleTopColor, middle, middle)]
+    [!AddQuad_ui(barCutLeft, barCutRight, barBottomRight, barBottomLeft, middle, middle, TitleBottomColor,TitleBottomColor)]
+
+    ** the front panels glow inside the title bar, just under the purple line
+    if front { 
+        [!Fade(AccentColor, GlowIn)] > inside
+        [!Fade(AccentColor, 0.0)] > clear
+        dec{2} {{rightX, y + top + GlowSize}} > glowRight
+        dec{2} {{leftX, y + top + GlowSize}} > glowLeft
+        [!AddQuad_ui(barTopLeft, barTopRight, glowRight, glowLeft, inside, inside, clear, clear)]
+    }
+
+    ** the line under the title bar, then the body
+    [!AddBox_ui(x + BorderSize, barBottom, w - BorderSize * 2.0, BorderSize, TitleLineColor)]
+    [!AddBox_ui(x + BorderSize, barBottom + BorderSize, w - BorderSize * 2.0, h - TitleHeight - BorderSize * 3.0, PanelColor)]
+
+    ** the title, in the middle of the title bar below the purple line
     y + BorderSize + AccentSize + (TitleHeight - AccentSize - [!LineHeight]) / 2.0 > titleY
-    [!AddText_ui(title, x + TitleIndent, titleY, TextColor)]
+    TextColor > titleColor
+    if not front { DimTextColor > titleColor }
+    [!AddText_ui(title, x + TitleIndent, titleY, titleColor)]
 }
 
 
