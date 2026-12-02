@@ -56,6 +56,8 @@ Call SDL_CreateGPUTexture(device.Raw[byt], info.Ref[TextureInfo]) > Raw[byt] <SD
 Call SDL_ReleaseGPUTexture(device.Raw[byt], texture.Raw[byt]) <SDL3>
 Call SDL_PushGPUVertexUniformData(cmd.Raw[byt], slot.whlU, data.Ref[Transforms], length.whlU) <SDL3>
 Call SDL_PushGPUFragmentUniformData(cmd.Raw[byt], slot.whlU, data.Ref[Lighting], length.whlU) <SDL3>
+Call SDL_SetGPUViewport(pass.Raw[byt], viewport.Ref[ViewportInfo]) <SDL3>
+Call SDL_SetGPUScissor(pass.Raw[byt], rect.Ref[CutRect]) <SDL3>
 
 **SDL's picture functions: Sampler
 Call SDL_CreateGPUSampler(device.Raw[byt], info.Ref[SamplerInfo]) > Raw[byt] <SDL3>
@@ -86,6 +88,7 @@ CursorNS = 8
 ShaderMetal = 16
 LoadClear = 1
 StoreKeep = 0
+LoadKeep = 0
 StageVertex = 0
 StageFragment = 1
 BufferForVertices = 1
@@ -165,6 +168,13 @@ and Cycle.tog and ClearStencil.byt and Mip.byt and Layer.byt [[C]] [[private]]
 
 ** a 4x4 matrix as the shader reads it: four rows of four decimals (64 bytes)
 Matrix = Row1.dec{4} and Row2.dec{4} and Row3.dec{4} and Row4.dec{4} [[C]]
+
+**SDL_GPUViewport and SDL_Rect: Where on the window the GPU draws
+ViewportInfo = X.dec and Y.dec and W.dec and H.dec and MinDepth.dec and MaxDepth.dec [[C]]
+CutRect = X.whl and Y.whl and W.whl and H.whl [[C]]
+
+**a box that shows 3D - "At" is how many of the UI's corners are drawn under it..
+View = At.whl and X.dec and Y.dec and W.dec and H.dec
 
 ** the format a pipeline draws in, and how what it draws blends with whats already there(36bytes)
 ColorTargetDesc = Format.whl and SrcColor.whl and DstColor.whl and ColorOp.whl and SrcAlpha.whl and DstAlpha.whl and AlphaOp.whl and WriteMask.byt 
@@ -618,18 +628,18 @@ on[Widen](v.dec{3}) > dec{4} {
     dec{4} {{v.X, v.Y, v.Z, 0.0}} > Return
 }
 ** One frame: the window cleared to a color, the shape drawn through a matrix, then shown
-on[DrawFrame](r.dec, g.dec, b.dec, screen.Mat4, world.Mat4, eye.dec{3}, sun.Sun, surface.Material, ui.List[FlatCorner]) {
-    Matrix { Row1{{screen.Row1}} Row2{{screen.Row2}} Row3{{screen.Row3}} Row4{{screen.Row4}} } > toScreen
+on[DrawFrame](r.dec, g.dec, b.dec, world.Mat4, camera.Mat4, fov.dec, eye.dec{3}, sun.Sun, surface.Material, ui.List[FlatCorner], views.List[View]) {
     Matrix { Row1{{world.Row1}} Row2{{world.Row2}} Row3{{world.Row3}} Row4{{world.Row4}} } > toWorld
-    Transforms { Screen{{toScreen}} World{{toWorld}} } > transforms
     Lighting { SunDir{{[!Widen(sun.Direction)]}} SunColor{{[!Widen(sun.Color)]}} Ambient{{[!Widen(sun.Ambient)]}} Eye{{[!Widen(eye)]}} Look{{dec{4} {{surface.Shine, surface.Gloss, 0.0, 0.0}}}} } > lighting
     [!SendFlat(ui)]
+    [!ReadWindowSize]
+    if .Platform.PointsW(0) or .Platform.PointsH(0) { Return }
     [[trust]] {
         [!SDL_AcquireGPUCommandBuffer(.Platform.Device)] > cmd
         if cmd(0) { Return }
         [!viewAs_.Platform.Swap(whlSFU)] > swap
         if [!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, .Platform.Window, .Platform.Swap, .Platform.Width, .Platform.Height)] and not swap{1}(0) {
-            
+
             ** the depth texture is the window's size: made the first time, and again when the window changes size
             if .Platform.Depth(0) or not .Platform.DepthWidth(.Platform.Width) or not .Platform.DepthHeight(.Platform.Height) {
                 if not .Platform.Depth(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Depth)] }
@@ -639,36 +649,67 @@ on[DrawFrame](r.dec, g.dec, b.dec, screen.Mat4, world.Mat4, eye.dec{3}, sun.Sun,
                 .Platform.Width > .Platform.DepthWidth
                 .Platform.Height > .Platform.DepthHeight
             }
-            ColorTarget { Texture{{swap{1}}} R{{r}} G{{g}} B{{b}} A{{1.0}} Load{{LoadClear}} Store{{StoreKeep}} } > target
-            DepthTarget { Texture{{.Platform.Depth}} ClearDepth{{1.0}} Load{{LoadClear}} Store{{StoreNothing}}
-                StencilLoad{{LoadNothing}} StencilStore{{StoreNothing}} } > depth
-            [!SDL_BeginGPURenderPass(cmd, target, whlU {{1}}, depth)] > pass
-            if not .Platform.Pipeline(0) and not .Platform.Shape(0) and not .Platform.Picture(0) {
-                [!SDL_BindGPUGraphicsPipeline(pass, .Platform.Pipeline)]
-                [!SDL_PushGPUVertexUniformData(cmd, whlU {{0}}, transforms, whlU {{128}})]
-                [!SDL_PushGPUFragmentUniformData(cmd, whlU {{0}}, lighting, whlU {{80}})]
-                BufferBinding { Memory{{.Platform.Shape}} } > binding
-                [!SDL_BindGPUVertexBuffers(pass, whlU {{0}}, binding, whlU {{1}})]
-                SamplerBinding { Texture{{.Platform.Picture}} Sampler{{.Platform.Sampler}} } > look
-                [!SDL_BindGPUFragmentSamplers(pass, whlU {{0}}, look, whlU {{1}})]
-                [!SDL_DrawGPUPrimitives(pass, whlU {{.Platform.ShapeCorners}}, whlU {{1}}, whlU {{0}}, whlU {{0}})]
+
+            ** pixels per point (2 on a Retina screen), the UI's matrix from points to the GPU's -1 to 1, and the
+            ** whole window as a viewport and a cut, to go back to after each view
+            dec {{.Platform.Width}} / dec {{.Platform.PointsW}} > scale
+            Matrix { Row1{{dec{4} {{2.0 / dec {{.Platform.PointsW}}, 0.0, 0.0, -1.0}}}} Row2{{dec{4} {{0.0, -2.0 / dec {{.Platform.PointsH}}, 0.0, 1.0}}}}
+                Row3{{dec{4} {{0.0, 0.0, 0.0, 0.0}}}} Row4{{dec{4} {{0.0, 0.0, 0.0, 1.0}}}} } > toPoints
+            Transforms { Screen{{toPoints}} World{{toPoints}} } > flatTransforms
+            ViewportInfo { W{{dec {{.Platform.Width}}}} H{{dec {{.Platform.Height}}}} MaxDepth{{1.0}} } > wholePort
+            CutRect { W{{whl {{.Platform.Width}}}} H{{whl {{.Platform.Height}}}} } > wholeCut
+            not .Platform.Pipeline(0) and not .Platform.Shape(0) and not .Platform.Picture(0) > has3D
+            not .Platform.FlatPipeline(0) and not .Platform.Flat(0) and not .Platform.Atlas(0) > hasUI
+
+            0 > from
+            for each piece in 1 to views.Count + 1 {
+                ** the first piece clears the window; the rest keep what's there
+                LoadKeep > load
+                if piece(1) { LoadClear > load }
+                ui.Count > upTo
+                if not piece(>views.Count) { views{piece}.At > upTo }
+                ColorTarget { Texture{{swap{1}}} R{{r}} G{{g}} B{{b}} A{{1.0}} Load{{load}} Store{{StoreKeep}} } > target
+                DepthTarget { Texture{{.Platform.Depth}} ClearDepth{{1.0}} Load{{LoadClear}} Store{{StoreNothing}}
+                    StencilLoad{{LoadNothing}} StencilStore{{StoreNothing}} } > depth
+                [!SDL_BeginGPURenderPass(cmd, target, whlU {{1}}, depth)] > pass
+
+                ** the view before this piece: its 3D, inside its box
+                if piece(>1) and has3D {
+                    views{piece - 1} > v
+                    if v.W(>1.0) and v.H(>1.0) {
+                        ViewportInfo { X{{v.X * scale}} Y{{v.Y * scale}} W{{v.W * scale}} H{{v.H * scale}} MaxDepth{{1.0}} } > port
+                        CutRect { X{{whl {{v.X * scale}}}} Y{{whl {{v.Y * scale}}}} W{{whl {{v.W * scale}}}} H{{whl {{v.H * scale}}}} } > cut
+                        [!SDL_SetGPUViewport(pass, port)]
+                        [!SDL_SetGPUScissor(pass, cut)]
+                        Mat4.Lens(fov, v.W / v.H, 0.1, 100.0) * camera * world > screen
+                        Matrix { Row1{{screen.Row1}} Row2{{screen.Row2}} Row3{{screen.Row3}} Row4{{screen.Row4}} } > toScreen
+                        Transforms { Screen{{toScreen}} World{{toWorld}} } > transforms
+                        [!SDL_BindGPUGraphicsPipeline(pass, .Platform.Pipeline)]
+                        [!SDL_PushGPUVertexUniformData(cmd, whlU {{0}}, transforms, whlU {{128}})]
+                        [!SDL_PushGPUFragmentUniformData(cmd, whlU {{0}}, lighting, whlU {{80}})]
+                        BufferBinding { Memory{{.Platform.Shape}} } > binding
+                        [!SDL_BindGPUVertexBuffers(pass, whlU {{0}}, binding, whlU {{1}})]
+                        SamplerBinding { Texture{{.Platform.Picture}} Sampler{{.Platform.Sampler}} } > look
+                        [!SDL_BindGPUFragmentSamplers(pass, whlU {{0}}, look, whlU {{1}})]
+                        [!SDL_DrawGPUPrimitives(pass, whlU {{.Platform.ShapeCorners}}, whlU {{1}}, whlU {{0}}, whlU {{0}})]
+                        [!SDL_SetGPUViewport(pass, wholePort)]
+                        [!SDL_SetGPUScissor(pass, wholeCut)]
+                    }
+                }
+
+                ** this piece of the UI: its corners from "from" up to "upTo"
+                if hasUI and upTo(>from) {
+                    [!SDL_BindGPUGraphicsPipeline(pass, .Platform.FlatPipeline)]
+                    [!SDL_PushGPUVertexUniformData(cmd, whlU {{0}}, flatTransforms, whlU {{128}})]
+                    BufferBinding { Memory{{.Platform.Flat}} } > flatBinding
+                    [!SDL_BindGPUVertexBuffers(pass, whlU {{0}}, flatBinding, whlU {{1}})]
+                    SamplerBinding { Texture{{.Platform.Atlas}} Sampler{{.Platform.Sampler}} } > letters
+                    [!SDL_BindGPUFragmentSamplers(pass, whlU {{0}}, letters, whlU {{1}})]
+                    [!SDL_DrawGPUPrimitives(pass, whlU {{upTo - from}}, whlU {{1}}, whlU {{from}}, whlU {{0}})]
+                }
+                [!SDL_EndGPURenderPass(pass)]
+                upTo > from
             }
-            ** the UI on top
-            if not .Platform.FlatPipeline(0) and not .Platform.Flat(0) and not .Platform.Atlas(0) and ui.Count(>0) {
-                0 > winW
-                0> winH
-                [!SDL_GetWindowSize(.Platform.Window, winW, winH)] > sized
-                Matrix { Row1{{dec{4} {{2.0 / dec {{winW}}, 0.0, 0.0, -1.0}}}} Row2{{dec{4} {{0.0, -2.0 / dec {{winH}}, 0.0, 1.0}}}} Row3{{dec{4} {{0.0, 0.0, 0.0, 0.0}}}} Row4{{dec{4} {{0.0,0.0,0.0,1.0}}}} } > toPoints
-                Transforms { Screen{{toPoints}} World{{toPoints}} } > flatTransforms
-                [!SDL_BindGPUGraphicsPipeline(pass, .Platform.FlatPipeline)]
-                [!SDL_PushGPUVertexUniformData(cmd, whlU {{0}}, flatTransforms, whlU {{128}})]
-                BufferBinding { Memory{{.Platform.Flat}} } > flatBinding
-                [!SDL_BindGPUVertexBuffers(pass, whlU {{0}}, flatBinding, whlU {{1}})]
-                SamplerBinding { Texture{{.Platform.Atlas}} Sampler{{.Platform.Sampler}} } > letters
-                [!SDL_BindGPUFragmentSamplers(pass, whlU {{0}}, letters, whlU {{1}})]
-                [!SDL_DrawGPUPrimitives(pass, whlU {{ui.Count}}, whlU {{1}}, whlU {{0}}, whlU {{0}})]
-            }
-            [!SDL_EndGPURenderPass(pass)]
         }
         [!SDL_SubmitGPUCommandBuffer(cmd)] > sent
     }

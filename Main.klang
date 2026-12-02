@@ -38,9 +38,7 @@ on[Frame] {
     Time.SinceStart * 45.0 > angle
     Mat4.Place(dec{3} {{0.0, 0.0, 0.0}}, Rotation.From(25.0, angle, 0.0), dec{3} {{1.0, 1.0, 1.0}}) > world
     dec{3} {{0.0, 1.0, 3.0}} > eye
-    Mat4.Camera(eye, dec{3} {{0.0, 0.0, 0.0}}) > view
-    Mat4.Lens(60.0, [!Aspect], 0.1, 100.0) > lens
-    lens * view * world > screen
+    Mat4.Camera(eye, dec{3} {{0.0, 0.0, 0.0}}) > camera
     
     ** warm sun from above, to the left and in the front, and a little cool light everywhere else
     Sun { Direction{{dec{3} {{0.5, -1.0, -0.6}}}} Color{{dec{3} {{1.0, 0.95, 0.85}}}} Ambient{{dec{3} {{0.2, 0.22, 0.28}}}} } > sun
@@ -48,9 +46,9 @@ on[Frame] {
     ** the UI
     [!UpdateCanvas([!ReadPointer], [!WindowSize])]
     List[FlatCorner] > ui
-    [!AddCanvas_ui]
+    [!AddCanvas_ui] > views
     [!AddMenu_ui]
-    [!DrawFrame(WindowColor.X, WindowColor.Y, WindowColor.Z, screen, world, eye, sun, look, ui)]
+    [!DrawFrame(WindowColor.X, WindowColor.Y, WindowColor.Z, world, camera, 60.0, eye, sun, look, ui, views)]
 }
 
 if [!StartPlatform("Klang Engine", 1280, 720)] {

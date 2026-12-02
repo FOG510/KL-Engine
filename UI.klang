@@ -294,11 +294,19 @@ on[UpdateCanvas](mouse.Pointer, size.dec{2}) {
 }
 
 ** adds every panel on the canvas to the UI, back to front, the front one with the accent line
-on[AddCanvas_ui] {
+on[AddCanvas_ui] > List[View] {
+    List[View] > views
     for each i in 1 to .Canvas.Panels.Count {
         .Canvas.Panels{i} > p
         [!AddPanel_ui(p.X, p.Y, p.W, p.H, p.Title, i(.Canvas.Panels.Count))]
+
+        ** an editor that shows the 3D in its body, drawn over whats been added
+        if p.Title("Editor") {
+            p.Y + BorderSize * 2.0 + TitleHeight > bodyY
+            View { At{{ui.Count}} X{{p.X + BorderSize}} Y{{bodyY}} W{{p.W - BorderSize * 2.0}} H{{p.Y + p.H - BorderSize - bodyY}} } > views
+        }
     }
+    views > Return
 }
 
 ** the right click menu
