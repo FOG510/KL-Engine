@@ -165,7 +165,8 @@ Panel = X.dec and Y.dec and W.dec and H.dec and Title.text
 Edges = Left.tog and Right.tog and Top.tog and Bottom.tog
 
 **the canvas: its panels from back to front
-.Canvas = Panels.List[Panel] and Held.tog and Moving.tog and Pull.Edges and FromX.dec and FromY.dec and StartX.dec and StartY.dec and StartW.dec and StartH.dec { }
+.Canvas = Panels.List[Panel] and Held.tog and Moving.tog and Pull.Edges and FromX.dec and FromY.dec and StartX.dec 
+and StartY.dec and StartW.dec and StartH.dec and HoverTab.whl { }
 
 ** how close to an edge the mouse has to be to pull the panel
 EdgeGrab = 6.0
@@ -210,7 +211,7 @@ on[KeepInside](i.whl, size.dec{2}) {
     if p.X(>size.X - p.W) { size.X - p.W > p.X }
     if p.Y(>size.Y - p.H) { size.Y - p.H > p.Y }
     if p.X(<0.0) { 0.0 > p.X }
-    if p.Y(<0.0) { 0.0 > p.Y }
+    if p.Y(<TabRoom) { TabRoom > p.Y }
 }
 
 ** one frame of the canvas: the mouse picks up the panel under it (bringing it to the front) by its
@@ -228,6 +229,17 @@ on[UpdateCanvas](mouse.Pointer, size.dec{2}) {
         [!ShowCursor(CursorArrow)]
         Return
 
+    }
+    ** clicking the hover tab on a panel brings it to the front
+    [!CanvasTabs] > tabs
+    [!TabAt(mouse.X, mouse.Y, tabs)] > tab
+    0 > .Canvas.HoverTab
+    if not tab(0) { tabs{tab}.Hidden > .Canvas.HoverTab }
+    if mouse.Pressed and not tab(0) {
+        .Canvas.Panels{tabs{tab}.Hidden} > .Canvas.Panels
+        0 > .Canvas.HoverTab
+        [!ShowCursor(CursorArrow)]
+        Return
     }
     if mouse.Pressed {
         [!PanelAt(mouse.X, mouse.Y)] > i
@@ -282,7 +294,7 @@ on[UpdateCanvas](mouse.Pointer, size.dec{2}) {
         ** no holding, pointer shows what edge it WOULD pull
         [!PanelAt(mouse.X, mouse.Y)] > under
         CursorArrow > shape
-        if not under(0) {
+        if not under(0) and tab(0) {
             .Canvas.Panels{under} > p
             [!CursorFor([!EdgesAt(p, mouse.X, mouse.Y)])] > shape
         }
@@ -296,8 +308,13 @@ on[UpdateCanvas](mouse.Pointer, size.dec{2}) {
 ** adds every panel on the canvas to the UI, back to front, the front one with the accent line
 on[AddCanvas_ui] > List[View] {
     List[View] > views
+    [!CanvasTabs] > tabs
     for each i in 1 to .Canvas.Panels.Count {
         .Canvas.Panels{i} > p
+        ** the tabs of the panels that this one hides go first
+        for each t in 1 to tabs.Count {
+            if tabs{t}.Over(i) { [!AddTab_ui(tabs{t}, .Canvas.Panels{tabs{t}.Hidden}.Title, tabs{t}.Hidden(.Canvas.HoverTab))] }
+        }
         [!AddPanel_ui(p.X, p.Y, p.W, p.H, p.Title, i(.Canvas.Panels.Count))]
 
         ** an editor that shows the 3D in its body, drawn over whats been added
@@ -394,3 +411,72 @@ on[AddMenu_ui] {
         [!AddText_ui(.Menu.Items{i}, .Menu.X + MenuIndent, rowY + (MenuRow - [!LineHeight]) / 2.0, TextColor)]
     }
 }
+
+** A tab sticking up above a panel
+Tab = Hidden.whl and Over.whl and X.dec and Y.dec and W.dec
+
+**how tall a tab is and how far it sticks up above the panel in front
+TabH = 22.0
+TabUp = 18.0
+TabPad = 10.0
+TabCut = 5.0
+TabGap = 4.0
+TabRoom = 20.0
+
+** the front-most panel in front of panel number i that covers all of its title bar
+on[TitleCoveredBy](i.whl) > whl {
+    .Canvas.Panels{i} > p
+    p.X + p.W > right
+    p.Y + TitleHeight > bottom
+    0 > by
+    for each j in i + 1 to .Canvas.Panels.Count {
+        .Canvas.Panels{j} > q
+        if not p.X(<q.X) and not right(>q.X + q.W) and not p.Y(<q.Y) and not bottom(>q.Y + q.H) { j > by }
+    }
+    by > Return
+}
+
+** every tab on the canvas
+on[CanvasTabs] > List[Tab] {
+    List[Tab] > tabs
+    for each j in 1 to .Canvas.Panels.Count {
+        .Canvas.Panels{j} > q
+        q.X + CutSize + TabGap > free
+        for each i in 1 to j - 1 {
+            if [!TitleCoveredBy(i)](j) {
+                .Canvas.Panels{i} > p
+                [!TextWidth(p.Title)] + TabPad * 2.0 > w
+                p.X > x
+                if x(<free) { free > x }
+                if x(>q.X + q.W - CutSize - w) { q.X + q.W - CutSize - w > x }
+                Tab { Hidden{{i}} Over{{j}} X{{x}} Y{{q.Y - TabUp}} W{{w}} } > tabs
+                x + w + TabGap > free
+            }
+        }
+    }
+    tabs > Return
+}
+
+** the tab under the mouse
+on[TabAt](mx.dec, my.dec, tabs.List[Tab]) > whl {
+    0 > found
+    for each t in 1 to tabs.Count {
+        tabs{t} > tab
+        if not mx(<tab.X) and not mx(>tab.X + tab.W) and not my(<tab.Y) and not my(>tab.Y + TabUp) {
+            if not [!PanelAt(mx, my)](>tab.Over) { t > found }
+        }
+    }
+    found > Return
+}
+
+** adds a tab
+on[AddTab_ui](tab.Tab, title.text, hover.tog) {
+    [!AddCutBox_ui(tab.X, tab.Y, tab.W, TabH, TabCut, BorderColor)]
+    [!AddCutBox_ui(tab.X + BorderSize, tab.Y + BorderSize, tab.W - BorderSize * 2.0, TabH - BorderSize, TabCut - BorderSize * (Slant - 1.0), TitleTopColor)]
+    DimTextColor > words
+    if hover {
+        [!AddBox_ui(tab.X + TabCut, tab.Y, tab.W - TabCut * 2.0, AccentSize, AccentColor)]
+        TextColor > words
+    }
+    [!AddText_ui(title, tab.X + TabPad, tab.Y + (TabUp - [!LineHeight]) / 2.0 + 1.0, words)]
+} 
