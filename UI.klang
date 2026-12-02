@@ -9,7 +9,7 @@ TitleColor = dec{4} {{0.208, 0.208, 0.239, 1.0}} ** #35353d
 BorderColor = dec{4} {{0.271, 0.271, 0.310, 1.0}} ** #45454f
 TextColor = dec{4} {{0.847, 0.847, 0.878, 1.0}} ** #d8d8e0
 DimTextColor = dec{4} {{0.541, 0.541, 0.588, 1.0}} ** #8a8a96
-AccentColor = dec{4} {{0.608, 0.424, 1.0, 1.0}} ** #9b6cff
+AccentColor = dec{4} {{0.608, 0.424, 1.0, 1.0}} ** #9B6CFF
 AccentHoverColor = dec{4} {{0.694, 0.549, 1.0, 1.0}} ** #b18cff
 
 ** how tall a panel's title bar is, and how thick its border and its accent line are
@@ -216,6 +216,19 @@ on[KeepInside](i.whl, size.dec{2}) {
 ** one frame of the canvas: the mouse picks up the panel under it (bringing it to the front) by its
 **title bar or its edges, moves or resizes it while the button is down.. and every panel stays inside it 
 on[UpdateCanvas](mouse.Pointer, size.dec{2}) {
+    ** an open menu takes every click until it closes 
+    if .Menu.Open {
+        [!UpdateMenu(mouse, size)]
+        Return
+    }
+
+    ** a right click opens a menu: the panels own if it's on one, the canvas's if not
+    if mouse.RightPressed {
+        [!OpenMenu([!PanelAt(mouse.X, mouse.Y)], mouse.X, mouse.Y, size)]
+        [!ShowCursor(CursorArrow)]
+        Return
+
+    }
     if mouse.Pressed {
         [!PanelAt(mouse.X, mouse.Y)] > i
         if not i(0) {
@@ -285,5 +298,91 @@ on[AddCanvas_ui] {
     for each i in 1 to .Canvas.Panels.Count {
         .Canvas.Panels{i} > p
         [!AddPanel_ui(p.X, p.Y, p.W, p.H, p.Title, i(.Canvas.Panels.Count))]
+    }
+}
+
+** the right click menu
+.Menu = Open.tog and X.dec and Y.dec and W.dec and Items.List[text] and Tools.List[text] and Target.whl and Hover.whl { }
+
+** a menu's rows and padding, how far its words sit in
+MenuRow = 24.0
+MenuPad = 4.0
+MenuIndent = 12.0
+MenuSmallestW = 160.0
+MenuCut = 4.0
+
+** how tall the menu is
+on[MenuHeight] > dec {
+    dec {{.Menu.Items.Count}} * MenuRow + MenuPad * 2.0 > Return
+}
+
+** opens the menu at x, y with the choices for what was right clicked
+on[OpenMenu](target.whl, x.dec, y.dec, size.dec{2}) {
+    List[text] > items
+    if target(0) {
+        "Add Editor" > items
+    } else {
+        "Close Panel" > items
+    }
+items > .Menu.Items
+List[text] > tools
+tools > .Menu.Tools
+target > .Menu.Target
+0 > .Menu.Hover
+
+** as wide as it's longest choice, then kept inside the window
+MenuSmallestW > .Menu.W
+for each i in 1 to .Menu.Items.Count {
+    [!TextWidth(.Menu.Items{i})] + MenuIndent * 2.0 > wide
+    if wide(>.Menu.W) { wide > .Menu.W }
+    }
+    x > .Menu.X
+    y > .Menu.Y
+    if .Menu.X(>size.X - .Menu.W) { size.X - .Menu.W > .Menu.X }
+    if .Menu.Y(>size.Y - [!MenuHeight]) { size.Y - [!MenuHeight] > .Menu.Y }
+    true > .Menu.Open
+}
+
+**one frame of the open menu: the choice under the pointer lights up, a click on it does it, and any click outside 
+**closes the menu
+on[UpdateMenu](mouse.Pointer, size.dec{2}) {
+    0 > .Menu.Hover
+    mouse.Y - .Menu.Y - MenuPad > down
+    if not mouse.X(<.Menu.X) and not mouse.X(>.Menu.X + .Menu.W) and not down(<0.0) {
+        whl {{down / MenuRow}} + 1 > row
+        if not row(>.Menu.Items.Count) { row > .Menu.Hover }
+    }
+    if mouse.Pressed {
+        false > .Menu.Open
+        if not .Menu.Hover(0) { [!DoMenu(.Menu.Items{.Menu.Hover}, .Menu.Target, .Menu.X, .Menu.Y)] }
+    }
+    if mouse.RightPressed and .Menu.Hover(0) {
+        [!OpenMenu([!PanelAt(mouse.X, mouse.Y)], mouse.X, mouse.Y, size)]
+    }
+}
+
+** does a menu choice: target is the panel it was opened on
+on[DoMenu](choice.text, target.whl, x.dec, y.dec) {
+    if choice("Add Editor") { [!AddPanelToCanvas(x, y, 480.0, 320.0, "Editor")] }
+    if choice("Close Panel") {
+        List[Panel] > gone
+        .Canvas.Panels{target} > gone
+        ** ^^gets taken out of the canvas into the list to be thrown away
+    }
+}
+
+** adds the open menu to the UI(on top of everything)
+on[AddMenu_ui] {
+    if not .Menu.Open { Return }
+    [!MenuHeight] > h
+    [!AddCutBox_ui(.Menu.X, .Menu.Y, .Menu.W, h, MenuCut, BorderColor)]
+    [!AddCutBox_ui(.Menu.X + BorderSize, .Menu.Y + BorderSize, .Menu.W - BorderSize * 2.0, h - BorderSize * 2.0, MenuCut - BorderSize * (Slant - 1.0), PanelColor)]
+    for each i in 1 to .Menu.Items.Count {
+        .Menu.Y + MenuPad + dec {{i - 1}} * MenuRow > rowY
+        if i(.Menu.Hover) {
+            [!AddBox_ui(.Menu.X + BorderSize, rowY, .Menu.W - BorderSize * 2.0, MenuRow, [!Fade(AccentColor, 0.22)])]
+            [!AddBox_ui(.Menu.X + BorderSize, rowY, AccentSize, MenuRow, AccentColor)]
+        }
+        [!AddText_ui(.Menu.Items{i}, .Menu.X + MenuIndent, rowY + (MenuRow - [!LineHeight]) / 2.0, TextColor)]
     }
 }

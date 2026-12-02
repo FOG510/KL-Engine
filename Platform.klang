@@ -2,6 +2,7 @@
 
 ** SDL3's functions 
 Call SDL_Init(flags.whlU) > tog <SDL3>
+Call SDL_SetHint(name.text, value.text) > tog <SDL3>
 Call SDL_GetError() > text <SDL3>
 Call SDL_CreateWindow(title.text, w.whl, h.whl, flags.whlSFU) > Raw[byt] <SDL3>
 Call SDL_PollEvent(event.Raw[whlU]) > tog <SDL3>
@@ -76,6 +77,7 @@ EventMouseMotion = 1024
 EventMouseDown = 1025
 EventMouseUp = 1026
 MouseLeft = 1
+MouseRight = 3
 CursorArrow = 0
 CursorNWSE = 5
 CursorNESW = 6
@@ -189,13 +191,16 @@ Material = Shine.dec and Gloss.dec
 .Platform = Window.Raw[byt] and Events.Raw[byt] and Device.Raw[byt] and Swap.Raw[byt] and Pipeline.Raw[byt] and Shape.Raw[byt] and ShapeCorners.whl and Depth.Raw[byt]
 and Width.whlU and Height.whlU and DepthWidth.whlU and DepthHeight.whlU and Redraw.Act[] and Picture.Raw[byt] and Sampler.Raw[byt] and FlatPipeline.Raw[byt]
 and Flat.Raw[byt] and FlatTransfer.Raw[byt] and FlatRoom.whl and Atlas.Raw[byt] and MouseX.dec and MouseY.dec and MouseDown.tog and MousePressed.tog 
-and MouseReleased.tog and CursorArrowShape.Raw[byt] and CursorNWSEShape.Raw[byt] and CursorNESWShape.Raw[byt] and CursorEWShape.Raw[byt] and CursorNSShape.Raw[byt] and Cursor.whl [[private]] { } 
+and MouseReleased.tog and MouseRightPressed.tog and CursorArrowShape.Raw[byt] and CursorNWSEShape.Raw[byt] and CursorNESWShape.Raw[byt] and CursorEWShape.Raw[byt] and CursorNSShape.Raw[byt] and Cursor.whl
+and PointsW.whl and PointsH.whl [[private]] { } 
 
 ** the mouse pointer
-Pointer = X.dec and Y.dec and Down.tog and Pressed.tog and Released.tog
+Pointer = X.dec and Y.dec and Down.tog and Pressed.tog and Released.tog and RightPressed.tog
 
 on[StartPlatform](title.text, w.whl, h.whl) > tog{
     [[trust]] {
+        **on a mac, control click counts as a right click
+        [!SDL_SetHint("SDL_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK", "1")] > hinted
         if not [!SDL_Init(whlU {{InitVideo}})] {
             [!show("SDL didn't start: {[!SDL_GetError]}")]
             false > Return
@@ -232,6 +237,7 @@ on[PollPlatform] > tog {
     true > open
     false > .Platform.MousePressed
     false > .Platform.MouseReleased
+    false > .Platform.MouseRightPressed
     [[trust]] {
         [!viewAs_.Platform.Events(whlU)] > event 
         [!viewAs_.Platform.Events(dec)] > places
@@ -249,6 +255,11 @@ on[PollPlatform] > tog {
                 places{9} > .Platform.MouseY
                 true > .Platform.MouseDown
                 true > .Platform.MousePressed
+            }
+            if kind(EventMouseDown) and bytes{25}(MouseRight) {
+                places{8} > .Platform.MouseX
+                places{9} > .Platform.MouseY
+                true > .Platform.MouseRightPressed
             }
             if kind(EventMouseUp) and bytes{25}(MouseLeft) {
                 false > .Platform.MouseDown
@@ -552,18 +563,28 @@ on[RedrawWhileResizing](draw.Act[]) {
 
 ** the mouse pointer as of the last PollPlatform
 on[ReadPointer] > Pointer {
-    Pointer { X{{.Platform.MouseX}} Y{{.Platform.MouseY}} Down{{.Platform.MouseDown}} Pressed{{.Platform.MousePressed}} Released{{.Platform.MouseReleased}} } > Return
+    Pointer { X{{.Platform.MouseX}} Y{{.Platform.MouseY}} Down{{.Platform.MouseDown}} Pressed{{.Platform.MousePressed}} Released{{.Platform.MouseReleased}}
+     RightPressed{{.Platform.MouseRightPressed}} } > Return
 }
 
 ** the window's size in points
-on[WindowSize] > dec{2} {
+**a C call that fills in w and h cant sit in an action that gives back a dec{2}.. (KeyLang Bug #1)+temp fix
+on[ReadWindowSize] {
     0 > w
     0 > h
     [[trust]] {
         [!SDL_GetWindowSize(.Platform.Window, w, h)] > sized
     }   
-    dec{2} {{dec {{w}}, dec {{h}}}} > Return
+    w > .Platform.PointsW
+    h > .Platform.PointsH
 }
+
+**the window size in points
+on[WindowSize] > dec{2} {
+    [!ReadWindowSize]
+    dec{2} {{dec {{.Platform.PointsW}}, dec {{.Platform.PointsH}}}} > Return
+    }
+
 
 ** gives the mouse pointer a shape
 on[ShowCursor](shape.whl) {

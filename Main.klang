@@ -49,6 +49,7 @@ on[Frame] {
     [!UpdateCanvas([!ReadPointer], [!WindowSize])]
     List[FlatCorner] > ui
     [!AddCanvas_ui]
+    [!AddMenu_ui]
     [!DrawFrame(WindowColor.X, WindowColor.Y, WindowColor.Z, screen, world, eye, sun, look, ui)]
 }
 
