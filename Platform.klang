@@ -8,6 +8,7 @@ Call SDL_CreateWindow(title.text, w.whl, h.whl, flags.whlSFU) > Raw[byt] <SDL3>
 Call SDL_PollEvent(event.Raw[whlU]) > tog <SDL3>
 Call SDL_DestroyWindow(window.Raw[byt]) <SDL3>
 Call SDL_GetWindowSize(window.Raw[byt], w.Ref[whl], h.Ref[whl]) > tog <SDL3>
+Call SDL_GetKeyboardState(count.Ref[whl]) > Raw[byt] <SDL3>
 Call SDL_GetWindowPixelDensity(window.Raw[byt]) > dec <SDL3>
 Call SDL_CreateSystemCursor(shape.whl) > Raw[byt] <SDL3>
 Call SDL_SetCursor(cursor.Raw[byt]) > tog <SDL3>
@@ -80,6 +81,10 @@ EventMouseDown = 1025
 EventMouseUp = 1026
 MouseLeft = 1
 MouseRight = 3
+MouseMiddle = 2
+EventMouseWheel = 1027
+ScanLeftAlt = 226
+ScanRightAlt = 230
 CursorArrow = 0
 CursorNWSE = 5
 CursorNESW = 6
@@ -202,10 +207,10 @@ Material = Shine.dec and Gloss.dec
 and Width.whlU and Height.whlU and DepthWidth.whlU and DepthHeight.whlU and Redraw.Act[] and Picture.Raw[byt] and Sampler.Raw[byt] and FlatPipeline.Raw[byt]
 and Flat.Raw[byt] and FlatTransfer.Raw[byt] and FlatRoom.whl and Atlas.Raw[byt] and MouseX.dec and MouseY.dec and MouseDown.tog and MousePressed.tog 
 and MouseReleased.tog and MouseRightPressed.tog and CursorArrowShape.Raw[byt] and CursorNWSEShape.Raw[byt] and CursorNESWShape.Raw[byt] and CursorEWShape.Raw[byt] and CursorNSShape.Raw[byt] and Cursor.whl
-and PointsW.whl and PointsH.whl [[private]] { } 
+and PointsW.whl and PointsH.whl and MouseMiddleDown.tog and WheelX.dec and WheelY.dec and Alt.tog [[private]] { } 
 
 ** the mouse pointer
-Pointer = X.dec and Y.dec and Down.tog and Pressed.tog and Released.tog and RightPressed.tog
+Pointer = X.dec and Y.dec and Down.tog and Pressed.tog and Released.tog and RightPressed.tog and MiddleDown.tog and WheelX.dec and WheelY.dec and Alt.tog
 
 on[StartPlatform](title.text, w.whl, h.whl) > tog{
     [[trust]] {
@@ -248,6 +253,8 @@ on[PollPlatform] > tog {
     false > .Platform.MousePressed
     false > .Platform.MouseReleased
     false > .Platform.MouseRightPressed
+    0.0 > .Platform.WheelX
+    0.0 > .Platform.WheelY
     [[trust]] {
         [!viewAs_.Platform.Events(whlU)] > event 
         [!viewAs_.Platform.Events(dec)] > places
@@ -271,6 +278,13 @@ on[PollPlatform] > tog {
                 places{9} > .Platform.MouseY
                 true > .Platform.MouseRightPressed
             }
+            if kind(EventMouseDown) and bytes{25}(MouseMiddle) { true > .Platform.MouseMiddleDown }
+            if kind(EventMouseUp) and bytes{25}(MouseMiddle) { false > .Platform.MouseMiddleDown }
+            ** the scroll wheel (or 2 fingers on trackpads)
+            if kind(EventMouseWheel) {
+                .Platform.WheelX + places{7} > .Platform.WheelX
+                .Platform.WheelY + places{8} > .Platform.WheelY
+            }
             if kind(EventMouseUp) and bytes{25}(MouseLeft) {
                 false > .Platform.MouseDown
                 true > .Platform.MouseReleased
@@ -278,6 +292,11 @@ on[PollPlatform] > tog {
             if kind(EventKeyDown) and event{7}(ScanEscape) {
                 false > open }
             }
+            **whether either "alt/option" key is held
+            0 > keyCount
+            [!SDL_GetKeyboardState(keyCount)] > keys
+            [!viewAs_keys(byt)] > held
+            held{ScanLeftAlt + 1}(1) or held{ScanRightAlt + 1}(1) > .Platform.Alt
         }
         open > Return
     }
@@ -574,7 +593,7 @@ on[RedrawWhileResizing](draw.Act[]) {
 ** the mouse pointer as of the last PollPlatform
 on[ReadPointer] > Pointer {
     Pointer { X{{.Platform.MouseX}} Y{{.Platform.MouseY}} Down{{.Platform.MouseDown}} Pressed{{.Platform.MousePressed}} Released{{.Platform.MouseReleased}}
-     RightPressed{{.Platform.MouseRightPressed}} } > Return
+     RightPressed{{.Platform.MouseRightPressed}} MiddleDown{{.Platform.MouseMiddleDown}} WheelX{{.Platform.WheelX}} WheelY{{.Platform.WheelY}} Alt{{.Platform.Alt}} } > Return
 }
 
 ** the window's size in points
@@ -676,12 +695,37 @@ on[DrawFrame](r.dec, g.dec, b.dec, world.Mat4, camera.Mat4, fov.dec, eye.dec{3},
                 ** the view before this piece: its 3D, inside its box
                 if piece(>1) and has3D {
                     views{piece - 1} > v
-                    if v.W(>1.0) and v.H(>1.0) {
-                        ViewportInfo { X{{v.X * scale}} Y{{v.Y * scale}} W{{v.W * scale}} H{{v.H * scale}} MaxDepth{{1.0}} } > port
-                        CutRect { X{{whl {{v.X * scale}}}} Y{{whl {{v.Y * scale}}}} W{{whl {{v.W * scale}}}} H{{whl {{v.H * scale}}}} } > cut
+                    v.X * scale > boxLeft
+                    v.Y * scale > boxTop
+                    v.W * scale > boxW
+                    v.H * scale > boxH
+                    boxLeft > left
+                    boxTop > top
+                    boxLeft + boxW > right
+                    boxTop + boxH > bottom
+                    if left(<0.0) { 0.0 > left }
+                    if top(<0.0) { 0.0 > top }
+                    if right(>dec {{.Platform.Width}}) { dec {{.Platform.Width}} > right }
+                    if bottom(>dec {{.Platform.Height}}) { dec {{.Platform.Height}} > bottom }
+                    if right(>left + 1.0) and bottom(>top + 1.0) {
+                        whl {{left}} > cutX
+                        whl {{top}} > cutY
+                        whl {{right}} - cutX > cutW
+                        whl {{bottom}} - cutY > cutH
+                        dec {{cutX}} > shownX
+                        dec {{cutY}} > shownY
+                        dec {{cutW}} > shownW
+                        dec {{cutH}} > shownH
+                        ViewportInfo { X{{shownX}} Y{{shownY}} W{{shownW}} H{{shownH}} MaxDepth{{1.0}} } > port
+                        CutRect { X{{cutX}} Y{{cutY}} W{{cutW}} H{{cutH}} } > cut
+                        boxW / shownW > stretchX
+                        boxH / shownH > stretchY
+                        (2.0 * (boxLeft - shownX) + boxW) / shownW - 1.0 > moveX
+                        1.0 - (2.0 * (boxTop - shownY) + boxH) / shownH > moveY
+                        Mat4.FromRows(stretchX, 0.0, 0.0, moveX, 0.0, stretchY, 0.0, moveY, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0) > fix
                         [!SDL_SetGPUViewport(pass, port)]
                         [!SDL_SetGPUScissor(pass, cut)]
-                        Mat4.Lens(fov, v.W / v.H, 0.1, 100.0) * camera * world > screen
+                        fix * Mat4.Lens(fov, v.W / v.H, 0.1, 100.0) * camera * world > screen
                         Matrix { Row1{{screen.Row1}} Row2{{screen.Row2}} Row3{{screen.Row3}} Row4{{screen.Row4}} } > toScreen
                         Transforms { Screen{{toScreen}} World{{toWorld}} } > transforms
                         [!SDL_BindGPUGraphicsPipeline(pass, .Platform.Pipeline)]

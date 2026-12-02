@@ -166,7 +166,7 @@ Edges = Left.tog and Right.tog and Top.tog and Bottom.tog
 
 **the canvas: its panels from back to front
 .Canvas = Panels.List[Panel] and Held.tog and Moving.tog and Pull.Edges and FromX.dec and FromY.dec and StartX.dec 
-and StartY.dec and StartW.dec and StartH.dec and HoverTab.whl { }
+and StartY.dec and StartW.dec and StartH.dec and HoverTab.whl and Zoom.dec and PanX.dec and PanY.dec and LastX.dec and LastY.dec { }
 
 ** how close to an edge the mouse has to be to pull the panel
 EdgeGrab = 6.0
@@ -190,8 +190,9 @@ on[PanelAt](mx.dec, my.dec) > whl {
 
 ** which of a panel's edges the mouse is on
 on[EdgesAt](p.Panel, mx.dec, my.dec) > Edges {
-    Edges { Left{{mx(<p.X + EdgeGrab)}} Right{{mx(>p.X + p.W - EdgeGrab)}} Top{{my(<p.Y + EdgeGrab)}} Bottom{{my(>p.Y + p.H - EdgeGrab)}} } > Return
-
+    ** the grab is the same size on screen at any zoom
+    EdgeGrab / .Canvas.Zoom > grab
+    Edges { Left{{mx(<p.X + grab)}} Right{{mx(>p.X + p.W - grab)}} Top{{my(<p.Y + grab)}} Bottom{{my(>p.Y + p.H - grab)}} } > Return
 }
 
 **the pointer's shape for pulling some edges 
@@ -204,28 +205,33 @@ on[CursorFor](e.Edges) > whl {
 }
 
 ** keeps panel number i inside a space of size points ((window))
-on[KeepInside](i.whl, size.dec{2}) {
+on[KeepInside](i.whl, low.dec{2}, area.dec{2}) {
     .Canvas.Panels{i} > p
-    if p.W(>size.X) { size.X > p.W }
-    if p.H(>size.Y) { size.Y > p.H }
-    if p.X(>size.X - p.W) { size.X - p.W > p.X }
-    if p.Y(>size.Y - p.H) { size.Y - p.H > p.Y }
-    if p.X(<0.0) { 0.0 > p.X }
-    if p.Y(<TabRoom) { TabRoom > p.Y }
+    if p.W(>area.X) { area.X > p.W }
+    if p.H(>area.Y) { area.Y > p.H }
+    if p.X(>low.X + area.X - p.W) { low.X + area.X - p.W > p.X }
+    if p.Y(>low.Y + area.Y - p.H) { low.Y + area.Y - p.H > p.Y }
+    if p.X(<low.X) { low.X > p.X }
+    if p.Y(<low.Y + TabRoom) { low.Y + TabRoom > p.Y }
 }
 
 ** one frame of the canvas: the mouse picks up the panel under it (bringing it to the front) by its
 **title bar or its edges, moves or resizes it while the button is down.. and every panel stays inside it 
-on[UpdateCanvas](mouse.Pointer, size.dec{2}) {
-    ** an open menu takes every click until it closes 
+on[UpdateCanvas](screen.Pointer, size.dec{2}) {
+    if .Canvas.Zoom(0.0) { 1.0 > .Canvas.Zoom }
+    ** an open menu takes every click until it closes
     if .Menu.Open {
-        [!UpdateMenu(mouse, size)]
+        [!UpdateMenu(screen, size)]
         Return
     }
 
+    ** zooming and moving around the canvas
+    [!ZoomAndPan(screen, size)]
+    [!ToCanvas(screen)] > mouse
+
     ** a right click opens a menu: the panels own if it's on one, the canvas's if not
     if mouse.RightPressed {
-        [!OpenMenu([!PanelAt(mouse.X, mouse.Y)], mouse.X, mouse.Y, size)]
+        [!OpenMenu([!PanelAt(mouse.X, mouse.Y)], screen.X, screen.Y, size)]
         [!ShowCursor(CursorArrow)]
         Return
 
@@ -300,14 +306,18 @@ on[UpdateCanvas](mouse.Pointer, size.dec{2}) {
         }
         [!ShowCursor(shape)]
     }
+    **every panel stays inside the canvas's area
+    [!CanvasLow(size)] > low
+    [!CanvasArea(size)] > area
     for each i in 1 to .Canvas.Panels.Count {
-        [!KeepInside(i, size)]
+        [!KeepInside(i, low, area)]
     }
 }
 
 ** adds every panel on the canvas to the UI, back to front, the front one with the accent line
 on[AddCanvas_ui] > List[View] {
     List[View] > views
+    ui.Count > start
     [!CanvasTabs] > tabs
     for each i in 1 to .Canvas.Panels.Count {
         .Canvas.Panels{i} > p
@@ -322,6 +332,16 @@ on[AddCanvas_ui] > List[View] {
             p.Y + BorderSize * 2.0 + TitleHeight > bodyY
             View { At{{ui.Count}} X{{p.X + BorderSize}} Y{{bodyY}} W{{p.W - BorderSize * 2.0}} H{{p.Y + p.H - BorderSize - bodyY}} } > views
         }
+    }
+    ** ^^everything above was laid out in the canvas^^ 
+    for each k in start + 1 to ui.Count {
+        ui{k} > c
+        FlatCorner { Pos{{[!ToScreen(c.Pos)]}} Col{{c.Col}} UV{{c.UV}} } > ui{k}
+    }
+    for each k in 1 to views.Count {
+        views{k} > v
+        [!ToScreen(dec{2} {{v.X, v.Y}})] > corner
+        View { At{{v.At}} X{{corner.X}} Y{{corner.Y}} W{{v.W * .Canvas.Zoom}} H{{v.H * .Canvas.Zoom}} } > views{k}
     }
     views > Return
 }
@@ -346,6 +366,7 @@ on[OpenMenu](target.whl, x.dec, y.dec, size.dec{2}) {
     List[text] > items
     if target(0) {
         "Add Editor" > items
+        "Reset View" > items
     } else {
         "Close Panel" > items
     }
@@ -382,13 +403,19 @@ on[UpdateMenu](mouse.Pointer, size.dec{2}) {
         if not .Menu.Hover(0) { [!DoMenu(.Menu.Items{.Menu.Hover}, .Menu.Target, .Menu.X, .Menu.Y)] }
     }
     if mouse.RightPressed and .Menu.Hover(0) {
-        [!OpenMenu([!PanelAt(mouse.X, mouse.Y)], mouse.X, mouse.Y, size)]
+        [!ToCanvas(mouse)] > there
+        [!OpenMenu([!PanelAt(there.X, there.Y)], mouse.X, mouse.Y, size)]
     }
 }
 
 ** does a menu choice: target is the panel it was opened on
 on[DoMenu](choice.text, target.whl, x.dec, y.dec) {
-    if choice("Add Editor") { [!AddPanelToCanvas(x, y, 480.0, 320.0, "Editor")] }
+    if choice("Add Editor") { [!AddPanelToCanvas(x / .Canvas.Zoom + .Canvas.PanX, y / .Canvas.Zoom + .Canvas.PanY, 480.0, 320.0, "Editor")] }
+    if choice("Reset View") {
+        1.0 > .Canvas.Zoom
+        0.0 > .Canvas.PanX
+        0.0 > .Canvas.PanY
+    }
     if choice("Close Panel") {
         List[Panel] > gone
         .Canvas.Panels{target} > gone
@@ -479,4 +506,72 @@ on[AddTab_ui](tab.Tab, title.text, hover.tog) {
         TextColor > words
     }
     [!AddText_ui(title, tab.X + TabPad, tab.Y + (TabUp - [!LineHeight]) / 2.0 + 1.0, words)]
+} 
+
+** how much the scroll wheel zooms
+ZoomStep = 0.1
+SmallestZoom = 0.5
+BiggestZoom = 1.0
+PanStep = 20.0
+
+** a place on the canvas in the window's points, throught the zoom and pan
+on[ToScreen](at.dec{2}) > dec{2} {
+    dec{2} {{(at.X - .Canvas.PanX) * .Canvas.Zoom, (at.Y - .Canvas.PanY) * .Canvas.Zoom}} > Return
+}
+
+** the mouse with it's place on the canvas 
+on[ToCanvas](mouse.Pointer) > Pointer {
+    mouse > m
+    mouse.X / .Canvas.Zoom + .Canvas.PanX > m.X
+    mouse.Y / .Canvas.Zoom + .Canvas.PanY > m.Y
+    m > Return
+}
+
+** the canvas's area
+** as big as the window shows when zoomed all the way out
+on[CanvasArea](size.dec{2}) > dec{2} {
+    dec{2} {{size.X / SmallestZoom, size.Y / SmallestZoom}} > Return
+}
+
+**keeps the view of the canvas inside it's area
+on[ClampPan](size.dec{2}) {
+    [!CanvasLow(size)] > low
+    [!CanvasArea(size)] > area
+    low.X + area.X - size.X / .Canvas.Zoom > highX
+    low.Y + area.Y - size.Y / .Canvas.Zoom > highY
+    if .Canvas.PanX(>highX) { highX > .Canvas.PanX }
+    if .Canvas.PanY(>highY) { highY > .Canvas.PanY }
+    if .Canvas.PanX(<low.X) { low.X > .Canvas.PanX }
+    if .Canvas.PanY(<low.Y) { low.Y > .Canvas.PanY }
+}
+
+** the canvas's top left corner: the area is centered on the starting view, so zooming out opens up evenly on every side
+on[CanvasLow](size.dec{2}) > dec{2} {
+    [!CanvasArea(size)] > area
+    dec{2} {{(size.X - area.X) / 2.0, (size.Y - area.Y) / 2.0}} > Return
+}
+
+** one frame of zooming and moving around
+on[ZoomAndPan](mouse.Pointer, size.dec{2}) {
+    if mouse.Alt and not mouse.WheelY(0.0) {
+        mouse.X / .Canvas.Zoom + .Canvas.PanX > atX
+        mouse.Y / .Canvas.Zoom + .Canvas.PanY > atY
+        .Canvas.Zoom * (1.0 + mouse.WheelY * ZoomStep) > zoom
+        if zoom(<SmallestZoom) { SmallestZoom > zoom }
+        if zoom(>BiggestZoom) { BiggestZoom > zoom }
+        zoom > .Canvas.Zoom
+        atX - mouse.X / zoom > .Canvas.PanX
+        atY - mouse.Y / zoom > .Canvas.PanY
+    }
+    if not mouse.Alt {
+        .Canvas.PanX - mouse.WheelX * PanStep / .Canvas.Zoom > .Canvas.PanX
+        .Canvas.PanY - mouse.WheelY * PanStep / .Canvas.Zoom > .Canvas.PanY
+    }
+    if mouse.MiddleDown {
+        .Canvas.PanX - (mouse.X - .Canvas.LastX) / .Canvas.Zoom > .Canvas.PanX
+        .Canvas.PanY - (mouse.Y - .Canvas.LastY) / .Canvas.Zoom > .Canvas.PanY
+    }
+    mouse.X > .Canvas.LastX
+    mouse.Y > .Canvas.LastY
+    [!ClampPan(size)]
 } 
