@@ -802,6 +802,7 @@ on[AddCutOutline_ui](x.dec, y.dec, w.dec, h.dec, cut.dec, col.dec{4}) {
 **adds a scene's box(see through.. purple outline)
 on[AddScene_ui](s.Scene, current.tog, hover.tog) {
     s.Y + .Scenes.Top > y
+    if current { [!AddCutGlow_ui(s.X, y, SceneW, SceneH, SceneCut, SceneGlow, SceneGlowOut)] }
     SceneFill > solid
     if hover { SceneHoverFill > solid }
     [!AddCutBox_ui(s.X, y, SceneW, SceneH, SceneCut, [!Fade(PanelColor, solid)])]
@@ -971,4 +972,58 @@ on[AddCable_ui](a.dec{2}, b.dec{2}, col.dec{4}) {
     dec{2} {{tip.X - ArrowLong, tip.Y - ArrowWide}} > wingUp
     dec{2} {{tip.X - ArrowLong, tip.Y + ArrowWide}} > wingDown
     [!AddTriangle_ui(wingUp, tip, wingDown, col, col, col)]
+}
+
+** how far the current scene's glow reaches out + how strong it is
+SceneGlow = 6.0
+SceneGlowOut = 0.5
+
+** a glow around a scene box
+on[AddCutGlow_ui](x.dec, y.dec, w.dec, h.dec, cut.dec, size.dec, strength.dec) {
+    [!Fade(AccentColor, strength)] > strong
+    [!Fade(AccentColor, 0.0)] > clear
+    size / Slant > g
+
+    ** outline's corners
+    dec{2} {{x + cut, y}} > topLeft
+    dec{2} {{x + w - cut, y}} > topRight
+    dec{2} {{x + w, y + cut}} > sideRight
+    dec{2} {{x + w, y + h}} > bottomRight
+    dec{2} {{x, y + h}} > bottomLeft
+    dec{2} {{x, y + cut}} > sideLeft
+
+    ** corners pushed out
+    dec{2} {{x + cut, y - size}} > aboveLeft
+    dec{2} {{x + w - cut, y - size}} > aboveRight
+    dec{2} {{x + cut - g, y - g}} > outTopLeft
+    dec{2} {{x - g, y + cut - g}} > outSideLeft
+    dec{2} {{x + w - cut + g, y - g}} > outTopRight
+    dec{2} {{x + w + g, y + cut - g}} > outSideRight
+    dec{2} {{x - size, y + cut}} > leftHigh
+    dec{2} {{x - size, y + h}} > leftLow
+    dec{2} {{x + w + size, y + cut}} > rightHigh
+    dec{2} {{x + w + size, y + h}} > rightLow
+    dec{2} {{x - size, y + h}} > underLeft
+    dec{2} {{x + w + size, y + h + size}} > underRight
+    dec{2} {{x, y + h + size}} > belowLeft
+    dec{2} {{x + w, y + h + size}} > belowRight
+
+    ** the top and its 2 slants, with the gaps between filled
+    [!AddQuad_ui(aboveLeft, aboveRight, topRight, topLeft, clear, clear, strong, strong)]
+    [!AddQuad_ui(outSideLeft, outTopLeft, topLeft, sideLeft, clear, clear, strong, strong)]
+    [!AddTriangle_ui(topLeft, outTopLeft, aboveLeft, strong, clear, clear)]
+    [!AddQuad_ui(outTopRight, outSideRight, sideRight, topRight, clear, clear, strong, strong)]
+    [!AddTriangle_ui(topRight, aboveRight, outTopRight, strong, clear, clear)]
+
+    **the side, each joined to its slant
+    [!AddQuad_ui(leftHigh, sideLeft, bottomLeft, leftLow, clear, strong, strong, clear)]
+    [!AddTriangle_ui(sideLeft, leftHigh, outSideLeft, strong, clear, clear)]
+    [!AddQuad_ui(sideRight, rightHigh, rightLow, bottomRight, strong, clear, clear, strong)]
+    [!AddTriangle_ui(sideRight, outSideRight, rightHigh, strong, clear, clear)]
+
+    **the bottom and its 2 square corners 
+    [!AddQuad_ui(bottomLeft, bottomRight, belowRight, belowLeft, strong, strong, clear, clear)]
+    [!AddQuad_ui(leftLow, bottomLeft, belowLeft, underLeft, clear, strong, clear, clear)]
+    [!AddQuad_ui(bottomRight, rightLow, underRight, belowRight, strong, clear, clear, clear)]
+
 }
