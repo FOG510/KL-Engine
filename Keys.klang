@@ -1,0 +1,91 @@
+** the scene's keys.. (game objects) + folders
+
+** a key or folder
+Item = Id.whl and Name.text and Folder.tog and Parent.whl and Open.tog
+
+**every key or folder on the canvas
+.World = Items.List[Item] and Made.whl and Selected.whl { }
+
+**where the item with this number is in the list
+on[ItemAt](id.whl) > whl {
+    0 > found
+    for each i in 1 to .World.Items.Count {
+        if .World.Items{i}.Id(id) { i > found }
+    }
+    found > Return
+}
+
+**whether anything is under this item
+on[HasChildren](id.whl) > tog {
+    for each i in 1 to .World.Items.Count {
+        if .World.Items{i}.Parent(id) { true > Return }
+    }
+    false > Return
+}
+
+**whether item id is somewhere under item above
+on[IsUnder](id.whl, above.whl) > tog {
+    [!ItemAt(id)] > at
+    while not at(0) {
+        .World.Items{at}.Parent > up
+        if up(above) { true > Return }
+        [!ItemAt(up)] > at
+    }
+    false > Return
+}
+
+**adds a key or folder under a parent item
+on[AddItem](folder.tog, parent.whl) > whl {
+    .World.Made + 1 > .World.Made
+    .World.Made > id
+    "Key {id}" > name
+    if folder { "Folder {id}" > name }
+    Item { Id{{id}} Name{{name}} Folder{{folder}} Parent{{parent}} Open{{true}} } > .World.Items
+    **what it went under, opens so it shows
+    [!ItemAt(parent)] > at
+    if not at(0) { true > .World.Items{at}.Open }
+    id > .World.Selected
+    id > Return
+}
+
+**where a new folder goes from the right click
+on[FolderHome](id.whl) > whl {
+    [!ItemAt(id)] > at
+    while not at(0) {
+        if .World.Items{at}.Folder { .World.Items{at}.Id > Return }
+        [!ItemAt(.World.Items{at}.Parent)] > at
+    }
+    0 > Return
+}
+
+** whether item can go under item parent
+on[CanPutUnder](id.whl, parent.whl) > tog {
+    if parent(0) { true > Return }
+    if parent(id) or [!IsUnder(parent, id)] { false > Return }
+    if .World.Items{[!ItemAt(id)]}.Folder and not .World.Items{[!ItemAt(parent)]}.Folder { false > Return }
+    true > Return
+}
+
+**puts item under item parent 
+on[PutUnder](id.whl, parent.whl) {
+    if not [!CanPutUnder(id, parent)] { Return }
+    [!ItemAt(id)] > at
+    parent > .World.Items{at}.Parent
+    **goes to the end of the list
+    .World.Items{at} > .World.Items
+    [!ItemAt(parent)] > home
+    if not home(0) { true > .World.Items{home}.Open }
+}
+
+**take item id away, and everything under it
+on[DeleteItem](id.whl) {
+    List[Item] > kept
+    for each i in 1 to .World.Items.Count {
+        .World.Items{i} > item
+        if not item.Id(id) and not [!IsUnder(item.Id, id)] {
+            Item { Id{{item.Id}} Name{{item.Name}} Folder{{item.Folder}} Parent{{item.Parent}} Open{{item.Open}} } > kept
+        }
+    }
+    kept > .World.Items
+    if [!ItemAt(.World.Selected)](0) { 0 > .World.Selected }
+}

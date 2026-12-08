@@ -1,6 +1,7 @@
 ** the engine's UI, drawn as flat boxes on top of everything
 Use.Platform
 Use.Font
+Use.Keys
 
 **all colors (rounded and converted from HEX) 
 WindowColor = dec{4} {{0.110, 0.110, 0.122, 1.0}} ** #1c1c1f
@@ -1003,7 +1004,7 @@ on[AddCutGlow_ui](x.dec, y.dec, w.dec, h.dec, cut.dec, size.dec, strength.dec) {
     dec{2} {{x - size, y + h}} > leftLow
     dec{2} {{x + w + size, y + cut}} > rightHigh
     dec{2} {{x + w + size, y + h}} > rightLow
-    dec{2} {{x - size, y + h}} > underLeft
+    dec{2} {{x - size, y + h + size}} > underLeft
     dec{2} {{x + w + size, y + h + size}} > underRight
     dec{2} {{x, y + h + size}} > belowLeft
     dec{2} {{x + w, y + h + size}} > belowRight
