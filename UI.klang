@@ -225,17 +225,19 @@ on[UpdateCanvas](screen.Pointer, size.dec{2}) {
         Return
     }
 
+    ** a right click opens the menu for what's under the mouse 
+    if screen.RightPressed and not .Canvas.Held and .Scenes.Held(0) {
+        [!OpenMenuAt(screen, size)]
+        [!ShowCursor(CursorArrow)]
+        Return
+    }
+    ** the scene manager gets focus when the mouse is over it
+    if [!UpdateScenes(screen, size)] { Return }
+
     ** zooming and moving around the canvas
     [!ZoomAndPan(screen, size)]
     [!ToCanvas(screen)] > mouse
-
-    ** a right click opens a menu: the panels own if it's on one, the canvas's if not
-    if mouse.RightPressed {
-        [!OpenMenu([!PanelAt(mouse.X, mouse.Y)], screen.X, screen.Y, size)]
-        [!ShowCursor(CursorArrow)]
-        Return
-
-    }
+    
     ** clicking the hover tab on a panel brings it to the front
     [!CanvasTabs] > tabs
     [!TabAt(mouse.X, mouse.Y, tabs)] > tab
@@ -361,16 +363,34 @@ on[MenuHeight] > dec {
     dec {{.Menu.Items.Count}} * MenuRow + MenuPad * 2.0 > Return
 }
 
-** opens the menu at x, y with the choices for what was right clicked
-on[OpenMenu](target.whl, x.dec, y.dec, size.dec{2}) {
+** opens the menu for what's under the mouse
+on[OpenMenuAt](screen.Pointer, size.dec{2}) {
     List[text] > items
-    if target(0) {
-        "Add Editor" > items
-        "Reset View" > items
+    0 > target
+    if [!InScenes(screen.Y, size)] {
+        [!SceneAt(screen.X, screen.Y)] > target
+        if target(0) {
+            "Add Scene" > items
+        } else {
+            "Delete Scene" > items
+        }
     } else {
-        "Close Panel" > items
+        [!ToCanvas(screen)] > mouse
+        [!PanelAt(mouse.X, mouse.Y)] > target
+        if target(0) {
+            "Add Editor" > items
+            "Reset View" > items
+        } else {
+            "Close Panel" > items
+        }
     }
-items > .Menu.Items
+    [!ShowMenu(items, target, screen.X, screen.Y, size)]
+}
+
+** opens the menu at x, y
+on[ShowMenu](items.List[text], target.whl, x.dec, y.dec, size.dec{2}) {
+    items > .Menu.Items
+
 List[text] > tools
 tools > .Menu.Tools
 target > .Menu.Target
@@ -403,8 +423,7 @@ on[UpdateMenu](mouse.Pointer, size.dec{2}) {
         if not .Menu.Hover(0) { [!DoMenu(.Menu.Items{.Menu.Hover}, .Menu.Target, .Menu.X, .Menu.Y)] }
     }
     if mouse.RightPressed and .Menu.Hover(0) {
-        [!ToCanvas(mouse)] > there
-        [!OpenMenu([!PanelAt(there.X, there.Y)], mouse.X, mouse.Y, size)]
+        [!OpenMenuAt(mouse, size)]
     }
 }
 
@@ -416,6 +435,8 @@ on[DoMenu](choice.text, target.whl, x.dec, y.dec) {
         0.0 > .Canvas.PanX
         0.0 > .Canvas.PanY
     }
+    if choice("Add Scene") { [!AddScene(x - SceneW / 2.0, y - .Scenes.Top - SceneH / 2.0)] }
+    if choice("Delete Scene") { [!DeleteScene(target)] }
     if choice("Close Panel") {
         List[Panel] > gone
         .Canvas.Panels{target} > gone
@@ -575,3 +596,242 @@ on[ZoomAndPan](mouse.Pointer, size.dec{2}) {
     mouse.Y > .Canvas.LastY
     [!ClampPan(size)]
 } 
+
+** The Scene Manager **
+
+**a scene
+Scene = Name.text and X.dec and Y.dec and Panels.List[Panel] and Zoom.dec and PanX.dec and PanY.dec
+
+**every scene(which one the canvas shows)
+.Scenes = All.List[Scene] and Current.whl and Made.whl and Open.tog and Top.dec and Hover.whl and ToggleHover.tog and Held.whl
+and FromX.dec and FromY.dec and StartX.dec and StartY.dec { }
+
+**how tall the graph is, and how far above it the fade starts
+GraphH = 160.0
+FadeRise = 40.0
+
+** the fades color.. how dark it gets at the graphs top and at the windows bottom
+ShaderColor = dec{4} {{0.078, 0.078, 0.090, 1.0}} ** #141417
+ShaderMiddle = 0.55
+ShaderBottom = 0.8
+
+** a scene's box
+SceneW = 110.0
+SceneH = 28.0
+SceneCut = 5.0
+SceneIndent = 10.0
+ScenePad = 12.0
+
+** how solid a box is on the inside
+SceneFill = 0.55
+SceneHoverFill = 0.8
+SceneEdge = 0.6
+
+** the toggle 
+ToggleH = 20.0
+TogglePad = 10.0
+ArrowSize = 8.0
+
+** the toggles place
+on[ToggleAt](size.dec{2}) > Panel {
+    [!TextWidth("Scenes")] + TogglePad * 3.0 + ArrowSize > w
+    size.Y - ToggleH > y
+    if .Scenes.Open { size.Y - GraphH - ToggleH > y }
+    Panel { X{{size.X / 2.0 - w / 2.0}} Y{{y}} W{{w}} H{{ToggleH}} Title{{"Scenes"}} } > Return
+}
+
+** whether a place on the window is on an open graph
+on[InScenes](y.dec, size.dec{2}) > tog {
+    .Scenes.Open and not y(<size.Y - GraphH) > Return
+}
+
+** the scenes box under the mouse
+on[SceneAt](mx.dec, my.dec) > whl {
+    0 > found
+    my - .Scenes.Top > gy
+    for each i in 1 to .Scenes.All.Count {
+        .Scenes.All{i} > s
+        if not mx(<s.X) and not mx(>s.X + SceneW) and not gy(<s.Y) and not gy(>s.Y + SceneH) { i > found }
+    }
+    found > Return
+}
+
+** keeps every scene box inside the graph
+on[KeepScenesInside](size.dec{2}) {
+    for each i in 1 to .Scenes.All.Count {
+        .Scenes.All{i} > s
+        if s.X(>size.X - SceneW - ScenePad) { size.X - SceneW - ScenePad > s.X }
+        if s.Y(>GraphH - SceneH - ScenePad) { GraphH - SceneH - ScenePad > s.Y }
+        if s.X(<ScenePad) { ScenePad > s.X }
+        if s.Y(<ScenePad) { ScenePad > s.Y }
+    }
+}
+
+** shows scene number n on the canvas 
+on[SwitchScene](n.whl) {
+    if n(.Scenes.Current) { Return }
+    .Scenes.All{.Scenes.Current} > old
+    .Canvas.Panels > old.Panels
+    .Canvas.Zoom > old.Zoom
+    .Canvas.PanX > old.PanX
+    .Canvas.PanY > old.PanY
+    n > .Scenes.Current
+    .Scenes.All{n} > new
+    new.Panels > .Canvas.Panels
+    new.Zoom > .Canvas.Zoom
+    new.PanX > .Canvas.PanX
+    new.PanY > .Canvas.PanY
+    false > .Canvas.Held
+    0 > .Canvas.HoverTab
+}
+
+** adds a scene with its box at x and y in the graph and shows it 
+on[AddScene](x.dec, y.dec) {
+    .Scenes.Made + 1 > .Scenes.Made
+    .Scenes.Made > number
+    Scene { Name{{"Scene {number}"}} X{{x}} Y{{y}} Zoom{{1.0}} } > .Scenes.All
+    [!SwitchScene(.Scenes.All.Count)]
+}
+
+** takes scene number n away + the canvas shows a neighbor first it was showing n
+on[DeleteScene](n.whl) {
+    if .Scenes.All.Count(1) { Return }
+    if n(.Scenes.Current) {
+        if n(1) { [!SwitchScene(2)] } else { [!SwitchScene(n - 1)] }
+    }
+    List[Scene] > gone
+    .Scenes.All{n} > gone
+    **^^gets taken out into the list to be throw out.. the ones after it move down one
+    if .Scenes.Current(>n) { .Scenes.Current - 1 > .Scenes.Current }
+}
+
+** one frame of the scene manager
+on[UpdateScenes](mouse.Pointer, size.dec{2}) > tog {
+    **first scene holds whatever the canvas starts with
+    if .Scenes.All.Count(0) {
+        1 > .Scenes.Made
+        Scene { Name{{"Scene 1"}} X{{ScenePad * 2.0}} Y{{GraphH / 2.0 - SceneH / 2.0}} Zoom{{1.0}} } > .Scenes.All
+        1 > .Scenes.Current
+    }
+    size.Y - GraphH > .Scenes.Top
+    0 > .Scenes.Hover
+    false > .Scenes.ToggleHover
+    **panel being moved or resized keeps the mouse
+    if .Canvas.Held { false > Return }
+
+    ** the toggle
+    [!ToggleAt(size)] > t
+    if not .Scenes.Held(0) {
+        ** a held box follows the mouse until the button comes up
+        .Scenes.All{.Scenes.Held} > s
+        .Scenes.StartX + mouse.X - .Scenes.FromX > s.X
+        .Scenes.StartY + mouse.Y - .Scenes.FromY > s.Y
+        [!KeepScenesInside(size)]
+        if mouse.Released { 0 > .Scenes.Held }
+        [!ShowCursor(CursorArrow)]
+        true > Return
+    }
+    if not mouse.X(<t.X) and not mouse.X(>t.X + t.W) and not mouse.Y(<t.Y) and not mouse.Y(>t.Y + t.H) {
+        true > .Scenes.ToggleHover
+        if mouse.Pressed { not .Scenes.Open > .Scenes.Open }
+        [!ShowCursor(CursorArrow)]
+        true > Return
+    }
+    if not [!InScenes(mouse.Y, size)] { false > Return }
+
+    **the graph
+    [!SceneAt(mouse.X, mouse.Y)] > .Scenes.Hover
+    if mouse.Pressed and not .Scenes.Hover(0) {
+        [!SwitchScene(.Scenes.Hover)]
+        .Scenes.Hover > .Scenes.Held
+        .Scenes.All{.Scenes.Held} > s
+        mouse.X > .Scenes.FromX
+        mouse.Y > .Scenes.FromY
+        s.X > .Scenes.StartX
+        s.Y > .Scenes.StartY
+    }
+    [!KeepScenesInside(size)]
+    [!ShowCursor(CursorArrow)]
+    true > Return
+}
+
+** a cut corner outline
+on[AddCutOutline_ui](x.dec, y.dec, w.dec, h.dec, cut.dec, col.dec{4}) {
+    BorderSize * Slant > thick
+    [!AddBox_ui(x + cut, y, w - cut * 2.0, BorderSize, col)]
+    [!AddBox_ui(x, y + cut, BorderSize, h - cut, col)]
+    [!AddBox_ui(x + w - BorderSize, y + cut, BorderSize, h - cut, col)]
+    [!AddBox_ui(x + BorderSize, y + h - BorderSize, w - BorderSize * 2.0, BorderSize, col)]
+    dec{2} {{x, y + cut}} > leftLow
+    dec{2} {{x + cut, y}} > leftHigh
+    dec{2} {{x + cut, y + thick}} > leftHighIn
+    dec{2} {{x, y + cut + thick}} > leftLowIn
+    [!AddQuad_ui(leftLow, leftHigh, leftHighIn, leftLowIn, col, col, col, col)]
+    dec{2} {{x + w - cut, y}} > rightHigh
+    dec{2} {{x + w, y + cut}} > rightLow
+    dec{2} {{x + w, y + cut + thick}} > rightLowIn
+    dec{2} {{x + w - cut, y + thick}} > rightHighIn
+    [!AddQuad_ui(rightHigh, rightLow, rightLowIn, rightHighIn, col, col, col, col)]
+}
+
+**adds a scene's box(see through.. purple outline)
+on[AddScene_ui](s.Scene, current.tog, hover.tog) {
+    s.Y + .Scenes.Top > y
+    SceneFill > solid
+    if hover { SceneHoverFill > solid }
+    [!AddCutBox_ui(s.X, y, SceneW, SceneH, SceneCut, [!Fade(PanelColor, solid)])]
+    [!Fade(BorderColor, SceneEdge)] > edge
+    DimTextColor > words
+    if current {
+        AccentColor > edge
+        TextColor > words
+    }
+    [!AddCutOutline_ui(s.X, y, SceneW, SceneH, SceneCut, edge)]
+    [!AddText_ui(s.Name, s.X + SceneIndent, y + (SceneH - [!LineHeight]) / 2.0, words)]
+}
+
+** adds a "Scenes" toggle
+on[AddToggle_ui](size.dec{2}) {
+    [!ToggleAt(size)] > t
+    [!AddCutBox_ui(t.X, t.Y, t.W, t.H, TabCut, [!Fade(TitleTopColor, 0.7)])]
+    [!AddCutOutline_ui(t.X, t.Y, t.W, t.H, TabCut, [!Fade(BorderColor, 0.8)])]
+    DimTextColor > words
+    if .Scenes.ToggleHover { 
+        [!AddBox_ui(t.X + TabCut, t.Y, t.W - TabCut * 2.0, AccentSize, AccentColor)]
+        TextColor > words
+    }
+
+    [!AddText_ui("Scenes", t.X + TogglePad, t.Y + (t.H - [!LineHeight]) / 2.0, words)]
+        t.X + t.W - TogglePad - ArrowSize > ax
+    t.Y + t.H / 2.0 - ArrowSize / 4.0 > ay
+    if .Scenes.Open {
+     **down > graph close
+     [!AddTriangle_ui(dec{2} {{ax, ay}}, dec{2} {{ax + ArrowSize, ay}}, dec{2} {{ax + ArrowSize / 2.0, ay + ArrowSize / 2.0}}, words, words, words)]
+    } else {
+        **up > graph opens
+        [!AddTriangle_ui(dec{2} {{ax, ay + ArrowSize / 2.0}}, dec{2} {{ax + ArrowSize / 2.0, ay}}, dec{2} {{ax + ArrowSize, ay + ArrowSize / 2.0}}, words, words, words)]
+    }
+}
+
+** adds a scene manager
+on[AddScenes_ui](size.dec{2}) {
+    if .Scenes.Open {
+        **the fade
+        [!Fade(ShaderColor, 0.0)] > clear
+        [!Fade(ShaderColor, ShaderMiddle)] > middle
+        [!Fade(ShaderColor, ShaderBottom)] > deep
+        .Scenes.Top - FadeRise > fadeTop
+        dec{2} {{0.0, fadeTop}} > a
+        dec{2} {{size.X, fadeTop}} > b
+        dec{2} {{size.X, .Scenes.Top}} > c
+        dec{2} {{0.0, .Scenes.Top}} > d
+        dec{2} {{size.X, size.Y}} > e
+        dec{2} {{0.0, size.Y}} > f
+        [!AddQuad_ui(a, b, c, d, clear, clear, middle, middle)]
+        [!AddQuad_ui(d, c, e, f, middle, middle, deep, deep)]
+        for each i in 1 to .Scenes.All.Count {
+            [!AddScene_ui(.Scenes.All{i}, i(.Scenes.Current), i(.Scenes.Hover))]
+        }
+    }
+    [!AddToggle_ui(size)]
+}

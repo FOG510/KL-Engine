@@ -44,9 +44,11 @@ on[Frame] {
     Sun { Direction{{dec{3} {{0.5, -1.0, -0.6}}}} Color{{dec{3} {{1.0, 0.95, 0.85}}}} Ambient{{dec{3} {{0.2, 0.22, 0.28}}}} } > sun
     Material { Shine{{32.0}} Gloss{{0.4}} } > look
     ** the UI
-    [!UpdateCanvas([!ReadPointer], [!WindowSize])]
+    [!WindowSize] > size
+    [!UpdateCanvas([!ReadPointer], size)]
     List[FlatCorner] > ui
     [!AddCanvas_ui] > views
+    [!AddScenes_ui(size)]
     [!AddMenu_ui]
     [!DrawFrame(WindowColor.X, WindowColor.Y, WindowColor.Z, world, camera, 60.0, eye, sun, look, ui, views)]
 }
