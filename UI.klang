@@ -226,7 +226,7 @@ on[UpdateCanvas](screen.Pointer, size.dec{2}) {
     }
 
     ** a right click opens the menu for what's under the mouse 
-    if screen.RightPressed and not .Canvas.Held and .Scenes.Held(0) {
+    if screen.RightPressed and not .Canvas.Held and .Scenes.Held(0) and .Scenes.Wiring(0) {
         [!OpenMenuAt(screen, size)]
         [!ShowCursor(CursorArrow)]
         Return
@@ -372,6 +372,7 @@ on[OpenMenuAt](screen.Pointer, size.dec{2}) {
         if target(0) {
             "Add Scene" > items
         } else {
+            "Disconnect" > items
             "Delete Scene" > items
         }
     } else {
@@ -437,6 +438,7 @@ on[DoMenu](choice.text, target.whl, x.dec, y.dec) {
     }
     if choice("Add Scene") { [!AddScene(x - SceneW / 2.0, y - .Scenes.Top - SceneH / 2.0)] }
     if choice("Delete Scene") { [!DeleteScene(target)] }
+    if choice("Disconnect") { [!CutCables(target, false)] }
     if choice("Close Panel") {
         List[Panel] > gone
         .Canvas.Panels{target} > gone
@@ -601,10 +603,12 @@ on[ZoomAndPan](mouse.Pointer, size.dec{2}) {
 
 **a scene
 Scene = Name.text and X.dec and Y.dec and Panels.List[Panel] and Zoom.dec and PanX.dec and PanY.dec
+**a cable in the scene manager
+Cable = From.whl and To.whl
 
 **every scene(which one the canvas shows)
 .Scenes = All.List[Scene] and Current.whl and Made.whl and Open.tog and Top.dec and Hover.whl and ToggleHover.tog and Held.whl
-and FromX.dec and FromY.dec and StartX.dec and StartY.dec { }
+and FromX.dec and FromY.dec and StartX.dec and StartY.dec and Cables.List[Cable] and Wiring.whl and WireX.dec and WireY.dec { }
 
 **how tall the graph is, and how far above it the fade starts
 GraphH = 160.0
@@ -703,6 +707,7 @@ on[DeleteScene](n.whl) {
     .Scenes.All{n} > gone
     **^^gets taken out into the list to be throw out.. the ones after it move down one
     if .Scenes.Current(>n) { .Scenes.Current - 1 > .Scenes.Current }
+    [!CutCables(n, true)]
 }
 
 ** one frame of the scene manager
@@ -731,6 +736,17 @@ on[UpdateScenes](mouse.Pointer, size.dec{2}) > tog {
         [!ShowCursor(CursorArrow)]
         true > Return
     }
+    if not .Scenes.Wiring(0) {
+        ** a cable being pulled follows the mouse, and connects to the box it's let go on..
+        mouse.X > .Scenes.WireX
+        mouse.Y > .Scenes.WireY
+        if mouse.Released {
+            [!Connect(.Scenes.Wiring, [!SceneAt(mouse.X, mouse.Y)])]
+            0 > .Scenes.Wiring
+        }
+        [!ShowCursor(CursorArrow)]
+        true > Return
+    }
     if not mouse.X(<t.X) and not mouse.X(>t.X + t.W) and not mouse.Y(<t.Y) and not mouse.Y(>t.Y + t.H) {
         true > .Scenes.ToggleHover
         if mouse.Pressed { not .Scenes.Open > .Scenes.Open }
@@ -740,6 +756,15 @@ on[UpdateScenes](mouse.Pointer, size.dec{2}) > tog {
     if not [!InScenes(mouse.Y, size)] { false > Return }
 
     **the graph
+    [!OutPortAt(mouse.X, mouse.Y)] > port
+    if mouse.Pressed and not port(0) {
+        **pressing a box's outport pulls a cable from it
+        port > .Scenes.Wiring
+        mouse.X > .Scenes.WireX
+        mouse.Y > .Scenes.WireY
+        [!ShowCursor(CursorArrow)]
+        true > Return
+    }
     [!SceneAt(mouse.X, mouse.Y)] > .Scenes.Hover
     if mouse.Pressed and not .Scenes.Hover(0) {
         [!SwitchScene(.Scenes.Hover)]
@@ -788,6 +813,9 @@ on[AddScene_ui](s.Scene, current.tog, hover.tog) {
     }
     [!AddCutOutline_ui(s.X, y, SceneW, SceneH, SceneCut, edge)]
     [!AddText_ui(s.Name, s.X + SceneIndent, y + (SceneH - [!LineHeight]) / 2.0, words)]
+    **scene ports.. input on left/output on right
+    [!AddPort_ui(s.X, y + SceneH / 2.0, [!Fade(BorderColor, SceneEdge)])]
+    [!AddPort_ui(s.X + SceneW, y + SceneH / 2.0, edge)]
 }
 
 ** adds a "Scenes" toggle
@@ -829,9 +857,118 @@ on[AddScenes_ui](size.dec{2}) {
         dec{2} {{0.0, size.Y}} > f
         [!AddQuad_ui(a, b, c, d, clear, clear, middle, middle)]
         [!AddQuad_ui(d, c, e, f, middle, middle, deep, deep)]
+        ** the cables under the boxes
+        for each k in 1 to .Scenes.Cables.Count {
+            .Scenes.Cables{k} > cable
+            [!Fade(DimTextColor, CableDim)] > col
+            if cable.From(.Scenes.Current) { AccentColor > col }
+            [!AddCable_ui([!OutPort(cable.From)], [!InPort(cable.To)], col)]
+        }
+        
         for each i in 1 to .Scenes.All.Count {
             [!AddScene_ui(.Scenes.All{i}, i(.Scenes.Current), i(.Scenes.Hover))]
         }
+        ** the cables being pulled, on top
+        if not .Scenes.Wiring(0) {
+            [!AddCable_ui([!OutPort(.Scenes.Wiring)], dec{2} {{.Scenes.WireX, .Scenes.WireY}}, AccentColor)]
+        }
     }
     [!AddToggle_ui(size)]
+}
+
+** the flow from one scene to another.. (cables between scenes)
+** a port's size and how close the mouse has to be to grab it 
+PortSize = 4.0
+PortGrab = 8.0
+
+** cable thickness
+CableThick = 1.5
+CableSteps = 20
+CablePull = 40.0
+CableDim = 0.7
+
+** the arrow where a cable comes in
+ArrowLong = 7.0
+ArrowWide = 4.0
+
+** where scene number n's ports are in the window's points
+on[OutPort](n.whl) > dec{2} {
+    .Scenes.All{n} > s
+    dec{2} {{s.X + SceneW, s.Y + .Scenes.Top + SceneH / 2.0}} > Return
+}
+on[InPort](n.whl) > dec{2} {
+    .Scenes.All{n} > s
+    dec{2} {{s.X, s.Y + .Scenes.Top + SceneH / 2.0}} > Return
+}
+** the scene whose outprot is under the mouse 
+on[OutPortAt](mx.dec, my.dec) > whl {
+    0 > found
+    for each i in 1 to .Scenes.All.Count {
+        [!OutPort(i)] > p
+        if (mx - p.X).Abs(<PortGrab) and (my - p.Y).Abs(<PortGrab) { i > found }
+    }
+    found > Return
+}
+
+**connects scene 'out' to scene 'in'
+on[Connect](out.whl, into.whl) {
+    if into(0) or into(out) { Return }
+    for each c in 1 to .Scenes.Cables.Count { 
+        .Scenes.Cables{c} > cable
+        if cable.From(out) and cable.To(into) { Return }
+    }
+    Cable { From{{out}} To{{into}} } > .Scenes.Cables
+}
+
+** takes away the cables into scene n.. or when n is being deleted
+on[CutCables](n.whl, gone.tog) {
+    List[Cable] > kept
+    for each c in 1 to .Scenes.Cables.Count {
+        .Scenes.Cables{c} > cable
+        cable.From > out
+        cable.To > into
+        into(n) or (gone and out(n)) > cut
+        if not cut {
+            if gone and out(>n) { out - 1 > out }
+            if gone and into(>n) { into - 1 > into }
+            Cable { From{{out}} To{{into}} } > kept
+        }
+    }
+    kept > .Scenes.Cables
+}
+** straight line from a to b
+on[AddLine_ui](a.dec{2}, b.dec{2}, thick.dec, col.dec{4}) {
+    (b - a).Dir > along
+    dec{2} {{0.0 - along.Y * thick / 2.0, along.X * thick / 2.0}} > side
+    [!AddQuad_ui(a + side, b + side, b - side, a - side, col, col, col, col)]
+}
+
+** a port = small diamond
+on[AddPort_ui](x.dec, y.dec, col.dec{4}) {
+    dec{2} {{x, y - PortSize}} > top
+    dec{2} {{x + PortSize, y}} > right
+    dec{2} {{x, y + PortSize}} > bottom
+    dec{2} {{x - PortSize, y}} > left
+    [!AddQuad_ui(top, right, bottom, left, col, col, col, col)]
+}
+
+** a curved cable from a to b
+on[AddCable_ui](a.dec{2}, b.dec{2}, col.dec{4}) {
+    ** stops at the in edge so the arrow touches the diamond
+    dec{2} {{b.X - PortSize, b.Y}} > tip
+    (tip.X - a.X).Abs / 2.0 > pull
+    if pull(<CablePull) { CablePull > pull }
+    dec{2} {{a.X + pull, a.Y}} > bendA
+    dec{2} {{tip.X - pull, tip.Y}} > bendB
+    a > last
+    for each k in 1 to CableSteps {
+        dec {{k}} / dec {{CableSteps}} > t
+        1.0 - t > u
+        a * (u * u * u) + bendA * (3.0 * u * u * t) + bendB * (3.0 * u * t * t) + tip * (t * t * t) > point
+        [!AddLine_ui(last, point, CableThick, col)]
+        point > last
+    }
+    dec{2} {{tip.X - ArrowLong, tip.Y - ArrowWide}} > wingUp
+    dec{2} {{tip.X - ArrowLong, tip.Y + ArrowWide}} > wingDown
+    [!AddTriangle_ui(wingUp, tip, wingDown, col, col, col)]
 }
