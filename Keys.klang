@@ -1,7 +1,7 @@
 ** the scene's keys.. (game objects) + folders
 
 ** a key or folder
-Item = Id.whl and Name.text and Folder.tog and Parent.whl and Open.tog
+Item = Id.whl and Name.text and Folder.tog and Parent.whl and Open.tog and Holder.whl
 
 **every key or folder on the canvas
 .World = Items.List[Item] and Made.whl and Selected.whl { }
@@ -35,12 +35,12 @@ on[IsUnder](id.whl, above.whl) > tog {
 }
 
 **adds a key or folder under a parent item
-on[AddItem](folder.tog, parent.whl) > whl {
+on[AddItem](folder.tog, parent.whl, holder.whl) > whl {
     .World.Made + 1 > .World.Made
     .World.Made > id
     "Key {id}" > name
     if folder { "Folder {id}" > name }
-    Item { Id{{id}} Name{{name}} Folder{{folder}} Parent{{parent}} Open{{true}} } > .World.Items
+    Item { Id{{id}} Name{{name}} Folder{{folder}} Parent{{parent}} Open{{true}} Holder{{holder}} } > .World.Items
     **what it went under, opens so it shows
     [!ItemAt(parent)] > at
     if not at(0) { true > .World.Items{at}.Open }
@@ -83,7 +83,20 @@ on[DeleteItem](id.whl) {
     for each i in 1 to .World.Items.Count {
         .World.Items{i} > item
         if not item.Id(id) and not [!IsUnder(item.Id, id)] {
-            Item { Id{{item.Id}} Name{{item.Name}} Folder{{item.Folder}} Parent{{item.Parent}} Open{{item.Open}} } > kept
+            Item { Id{{item.Id}} Name{{item.Name}} Folder{{item.Folder}} Parent{{item.Parent}} Open{{item.Open}} Holder{{item.Holder}} } > kept
+        }
+    }
+    kept > .World.Items
+    if [!ItemAt(.World.Selected)](0) { 0 > .World.Selected }
+}
+
+** takes away every Key and Folder a Hierarchy holds
+on[DeleteHolder](holder.whl) {
+    List[Item] > kept
+    for each i in 1 to .World.Items.Count {
+        .World.Items{i} > item
+        if not item.Holder(holder) {
+            Item { Id{{item.Id}} Name{{item.Name}} Folder{{item.Folder}} Parent{{item.Parent}} Open{{item.Open}} Holder{{item.Holder}} } > kept
         }
     }
     kept > .World.Items

@@ -160,14 +160,15 @@ on[AddPanel_ui](x.dec, y.dec, w.dec, h.dec, title.text, front.tog) {
 
 
 ** a panel on the canvas: where it is and its size
-Panel = X.dec and Y.dec and W.dec and H.dec and Title.text
+Panel = X.dec and Y.dec and W.dec and H.dec and Title.text and Id.whl
 
 **which edges of a panel the mouse is on
 Edges = Left.tog and Right.tog and Top.tog and Bottom.tog
 
 **the canvas: its panels from back to front
 .Canvas = Panels.List[Panel] and Held.tog and Moving.tog and Pull.Edges and FromX.dec and FromY.dec and StartX.dec 
-and StartY.dec and StartW.dec and StartH.dec and HoverTab.whl and Zoom.dec and PanX.dec and PanY.dec and LastX.dec and LastY.dec { }
+and StartY.dec and StartW.dec and StartH.dec and HoverTab.whl and Zoom.dec and PanX.dec and PanY.dec and LastX.dec and LastY.dec 
+and Made.whl and Routes.List[Cable] and Routing.whl and RouteX.dec and RouteY.dec { }
 
 ** how close to an edge the mouse has to be to pull the panel
 EdgeGrab = 6.0
@@ -176,7 +177,8 @@ SmallestH = 80.0
 
 ** adds a panel to the canvas, in front of the others 
 on[AddPanelToCanvas](x.dec, y.dec, w.dec, h.dec, title.text) {
-    Panel { X{{x}} Y{{y}} W{{w}} H{{h}} Title{{title}} } > .Canvas.Panels
+    .Canvas.Made + 1 > .Canvas.Made
+    Panel { X{{x}} Y{{y}} W{{w}} H{{h}} Title{{title}} Id{{.Canvas.Made}} } > .Canvas.Panels
 }
 
 ** the panel under the mouse.. the front is where they overlap
@@ -227,7 +229,7 @@ on[UpdateCanvas](screen.Pointer, size.dec{2}) {
     }
 
     ** a right click opens the menu for what's under the mouse 
-    if screen.RightPressed and not .Canvas.Held and .Scenes.Held(0) and .Scenes.Wiring(0) {
+    if screen.RightPressed and not .Canvas.Held and .Scenes.Held(0) and .Scenes.Wiring(0) and .Canvas.Routing(0) {
         [!OpenMenuAt(screen, size)]
         [!ShowCursor(CursorArrow)]
         Return
@@ -238,6 +240,28 @@ on[UpdateCanvas](screen.Pointer, size.dec{2}) {
     ** zooming and moving around the canvas
     [!ZoomAndPan(screen, size)]
     [!ToCanvas(screen)] > mouse
+
+    ** a route being pulled from a hierarchy follows the mouse, and connects to the panel it's let go on
+    if not .Canvas.Routing(0) {
+        mouse.X > .Canvas.RouteX
+        mouse.Y > .Canvas.RouteY
+        if mouse.Released {
+            [!PanelAt(mouse.X, mouse.Y)] > under
+            if not under(0) { [!Route(.Canvas.Routing, .Canvas.Panels{under}.Id)] }
+            0 > .Canvas.Routing
+        }
+        [!ShowCursor(CursorArrow)]
+        Return
+    }
+    ** pressing a Hierarchy's port starts pulling a route from it
+    [!RoutePortAt(mouse.X, mouse.Y)] > port
+    if mouse.Pressed and not port(0) {
+        port > .Canvas.Routing
+        mouse.X > .Canvas.RouteX
+        mouse.Y > .Canvas.RouteY
+        [!ShowCursor(CursorArrow)]
+        Return
+    }
     
     ** clicking the hover tab on a panel brings it to the front
     [!CanvasTabs] > tabs
@@ -338,11 +362,28 @@ on[AddCanvas_ui] > List[View] {
         [!AddPanel_ui(p.X, p.Y, p.W, p.H, p.Title, i(.Canvas.Panels.Count))]
         if p.Title("Hierarchy") { [!AddTree_ui(p)] }
 
+        **its ports.. a Hierarchy sends out of its right. an editor takes in on its left
+        [!Fade(BorderColor, SceneEdge)] > portColor
+        if [!Sends(p)] { [!AddPort_ui(p.X + p.W, p.Y + RoutePortY, portColor)] }
+        if [!Takes(p)] { [!AddPort_ui(p.X, p.Y + RoutePortY, portColor)] }
+
         ** an editor that shows the 3D in its body, drawn over whats been added
         if p.Title("Editor") {
             p.Y + BorderSize * 2.0 + TitleHeight > bodyY
             View { At{{ui.Count}} X{{p.X + BorderSize}} Y{{bodyY}} W{{p.W - BorderSize * 2.0}} H{{p.Y + p.H - BorderSize - bodyY}} } > views
         }
+    }
+    ** the routes, over the panels.. purple when they touch the front panel
+    0 > front 
+    if not .Canvas.Panels.Count(0) { .Canvas.Panels{.Canvas.Panels.Count}.Id > front }
+    for each k in 1 to .Canvas.Routes.Count {
+        .Canvas.Routes{k} > route
+        [!Fade(DimTextColor, CableDim)] > col
+        if route.From(front) or route.To(front) { AccentColor > col }
+        [!AddCable_ui([!RouteOut(route.From)], [!RouteIn(route.To)], col)]
+    }
+    if not .Canvas.Routing(0) {
+        [!AddCable_ui([!RouteOut(.Canvas.Routing)], dec{2} {{.Canvas.RouteX, .Canvas.RouteY}}, AccentColor)]
     }
     ** ^^everything above was laid out in the canvas^^ 
     for each k in start + 1 to ui.Count {
@@ -401,6 +442,7 @@ on[OpenMenuAt](screen.Pointer, size.dec{2}) {
                 "Add Folder" > items
                 if not .Tree.MenuItem(0) { "Delete" > items }
             }
+            if [!Sends(.Canvas.Panels{target})] or [!Takes(.Canvas.Panels{target})] { "Unroute" > items }
             "Close Panel" > items
         }
     }
@@ -451,8 +493,9 @@ on[UpdateMenu](mouse.Pointer, size.dec{2}) {
 on[DoMenu](choice.text, target.whl, x.dec, y.dec) {
     if choice("Add Editor") { [!AddPanelToCanvas(x / .Canvas.Zoom + .Canvas.PanX, y / .Canvas.Zoom + .Canvas.PanY, 480.0, 320.0, "Editor")] }
     if choice("Add Hierarchy") { [!AddPanelToCanvas(x / .Canvas.Zoom + .Canvas.PanX, y / .Canvas.Zoom + .Canvas.PanY, 260.0, 360.0, "Hierarchy")] }
-    if choice("Add Key") { [!AddItem(false, .Tree.MenuItem)] > made }
-    if choice("Add Folder") { [!AddItem(true, [!FolderHome(.Tree.MenuItem)])] > made }
+    if choice("Add Key") { [!AddItem(false, .Tree.MenuItem, .Canvas.Panels{target}.Id)] > made }
+    if choice("Add Folder") { [!AddItem(true, [!FolderHome(.Tree.MenuItem)], .Canvas.Panels{target}.Id)] > made }
+    if choice("Unroute") { [!Unroute(.Canvas.Panels{target}.Id)] }
     if choice("Delete") { [!DeleteItem(.Tree.MenuItem)] }
     if choice("Reset View") {
         1.0 > .Canvas.Zoom
@@ -463,6 +506,10 @@ on[DoMenu](choice.text, target.whl, x.dec, y.dec) {
     if choice("Delete Scene") { [!DeleteScene(target)] }
     if choice("Disconnect") { [!CutCables(target, false)] }
     if choice("Close Panel") {
+        ** its routes go, and a Hierarchy's keys go with it
+        .Canvas.Panels{target}.Id > id
+        [!Unroute(id)]
+        [!DeleteHolder(id)]
         List[Panel] > gone
         .Canvas.Panels{target} > gone
         ** ^^gets taken out of the canvas into the list to be thrown away
@@ -626,7 +673,7 @@ on[ZoomAndPan](mouse.Pointer, size.dec{2}) {
 
 **a scene
 Scene = Name.text and X.dec and Y.dec and Panels.List[Panel] and Zoom.dec and PanX.dec and PanY.dec
-and Items.List[Item] and ItemsMade.whl and Selected.whl
+and Items.List[Item] and ItemsMade.whl and Selected.whl and Routes.List[Cable] and PanelsMade.whl
 **a cable in the scene manager
 Cable = From.whl and To.whl
 
@@ -706,6 +753,8 @@ on[SwitchScene](n.whl) {
     .World.Items > old.Items
     .World.Made > old.ItemsMade
     .World.Selected > old.Selected
+    .Canvas.Routes > old.Routes
+    .Canvas.Made > old.PanelsMade
     n > .Scenes.Current
     .Scenes.All{n} > new
     new.Panels > .Canvas.Panels
@@ -715,6 +764,9 @@ on[SwitchScene](n.whl) {
     new.Items > .World.Items
     new.ItemsMade > .World.Made
     new.Selected > .World.Selected
+    new.Routes > .Canvas.Routes
+    new.PanelsMade > .Canvas.Made
+    0 > .Canvas.Routing
     0 > .Tree.Holding
     false > .Canvas.Held
     0 > .Canvas.HoverTab
@@ -1076,18 +1128,18 @@ TreeIndent = 10.0
 DragStart = 4.0
 
 **Lists the rows that show.. everything under parent, depth levels in, and under each open one whats under it
-on[AddRows](parent.whl, depth.whl) {
+on[AddRows](parent.whl, depth.whl, holder.whl) {
     for each i in 1 to .World.Items.Count {
         .World.Items{i} > item
-        if item.Parent(parent) {
+        if item.Parent(parent) and item.Holder(holder) {
             Row { Id{{item.Id}} Depth{{depth}} } > .Tree.Rows
-            if item.Open { [!AddRows(item.Id, depth + 1)] }
+            if item.Open { [!AddRows(item.Id, depth + 1, holder)] }
         }
     }
 }
-on[ListRows] {
+on[ListRows](holder.whl) {
     List[Row] > .Tree.Rows
-    [!AddRows(0, 0)]
+    [!AddRows(0, 0, holder)]
 }
 
 **where a Hierarchy's first row starts
@@ -1097,7 +1149,7 @@ on[TreeTop](p.Panel) > dec {
 
 **the row under the mouse in a Hierarchy
 on[TreeRowAt](p.Panel, mx.dec, my.dec) > whl {
-    [!ListRows]
+    [!ListRows(p.Id)]
     my - [!TreeTop(p)] > down
     if down(<0.0) or mx(<p.X) or mx(>p.X + p.W) { 0 > Return }
     whl {{down / RowH}} + 1 > row
@@ -1148,7 +1200,7 @@ on[AddFolderIcon_ui](x.dec, y.dec, col.dec{4}) {
 
 ** adds a Hierarchy's row inside it
 on[AddTree_ui](p.Panel) {
-    [!ListRows]
+    [!ListRows(p.Id)]
     [!TreeTop(p)] > top
     for each n in 1 to .Tree.Rows.Count {
         .Tree.Rows{n} > r
@@ -1194,4 +1246,81 @@ on[AddTree_ui](p.Panel) {
         [!AddText_ui(item.Name, x + 30.0, y + (RowH - [!LineHeight]) / 2.0, words)]
 
     }
+}
+
+** routes between panels 
+**how far down a panel its ports sit
+RoutePortY = 15.0
+
+**whether a panel sends outes out, or takes them in
+on[Sends](p.Panel) > tog {
+    p.Title("Hierarchy") > Return
+}
+on[Takes](p.Panel) > tog {
+    p.Title("Editor") > Return
+}
+
+** where the panel with this Id is in the canvas's list 
+on[PanelWithId](id.whl) > whl {
+    0 > found
+    for each i in 1 to .Canvas.Panels.Count {
+        if .Canvas.Panels{i}.Id(id) { i > found }
+    }
+    found > Return
+}
+
+** where a panels ports are, on the canvas 
+on[RouteOut](id.whl) > dec{2} {
+    .Canvas.Panels{[!PanelWithId(id)]} > p
+    dec{2} {{p.X + p.W, p.Y + RoutePortY}} > Return
+}
+on[RouteIn](id.whl) > dec{2} {
+    .Canvas.Panels{[!PanelWithId(id)]} > p
+    dec{2} {{p.X, p.Y + RoutePortY}} > Return
+}
+
+** the id of the panel whose out port is under the mouse
+on[RoutePortAt](mx.dec, my.dec) > whl {
+    0 > found
+    PortGrab / .Canvas.Zoom > grab
+    for each i in 1 to .Canvas.Panels.Count {
+        .Canvas.Panels{i} > p
+        if [!Sends(p)] {
+            [!RouteOut(p.Id)] > at
+            if (mx - at.X).Abs(<grab) and (my - at.Y).Abs(<grab) { p.Id > found }
+        }
+    }
+    found > Return
+}
+
+** routes panel out into panel into
+on[Route](out.whl, into.whl) {
+    [!PanelWithId(out)] > a
+    [!PanelWithId(into)] > b
+    if a(0) or b(0) { Return }
+    if not [!Sends(.Canvas.Panels{a})] or not [!Takes(.Canvas.Panels{b})] { Return }
+    for each k in 1 to .Canvas.Routes.Count {
+        .Canvas.Routes{k} > route
+        if route.From(out) and route.To(into) { Return }
+    }
+    Cable { From{{out}} To{{into}} } > .Canvas.Routes
+}
+
+** takes away every route into or out of a panel
+on[Unroute](id.whl) {
+    List[Cable] > kept
+    for each k in 1 to .Canvas.Routes.Count {
+        .Canvas.Routes{k} > route
+        if not route.From(id) and not route.To(id) { Cable { From{{route.From}} To{{route.To}} } > kept }
+    }
+    kept > .Canvas.Routes
+}
+
+** the Hierarchies routed into an editor (their ids)..
+on[RoutedInto](id.whl) > List[whl] {
+    List[whl] > from
+    for each k in 1 to .Canvas.Routes.Count {
+        if .Canvas.Routes{k}.To(id) { .Canvas.Routes{k}.From > from }
+    }
+    from > Return
 }
