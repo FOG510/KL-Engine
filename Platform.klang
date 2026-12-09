@@ -109,6 +109,10 @@ TwoFloats = 10
 PixelFormatRGBA8 = 4
 UseAsPicture = 1
 FilterLinear = 1
+** which picture SendPicture replaces
+SlotModel = 1
+SlotAtlas = 2
+SlotBackdrop = 3
 FourFloats = 12
 BlendOne = 2
 BlendSourceAlpha = 7
@@ -207,7 +211,7 @@ Material = Shine.dec and Gloss.dec
 and Width.whlU and Height.whlU and DepthWidth.whlU and DepthHeight.whlU and Redraw.Act[] and Picture.Raw[byt] and Sampler.Raw[byt] and FlatPipeline.Raw[byt]
 and Flat.Raw[byt] and FlatTransfer.Raw[byt] and FlatRoom.whl and Atlas.Raw[byt] and MouseX.dec and MouseY.dec and MouseDown.tog and MousePressed.tog 
 and MouseReleased.tog and MouseRightPressed.tog and CursorArrowShape.Raw[byt] and CursorNWSEShape.Raw[byt] and CursorNESWShape.Raw[byt] and CursorEWShape.Raw[byt] and CursorNSShape.Raw[byt] and Cursor.whl
-and PointsW.whl and PointsH.whl and MouseMiddleDown.tog and WheelX.dec and WheelY.dec and Alt.tog [[private]] { } 
+and PointsW.whl and PointsH.whl and MouseMiddleDown.tog and WheelX.dec and WheelY.dec and Alt.tog and Backdrop.Raw[byt] [[private]] { } 
 
 ** the mouse pointer
 Pointer = X.dec and Y.dec and Down.tog and Pressed.tog and Released.tog and RightPressed.tog and MiddleDown.tog and WheelX.dec and WheelY.dec and Alt.tog
@@ -523,11 +527,11 @@ on[SendShape](corners.List[Vertex]) > tog {
 
 ** sends a picture to the GC for the shape to be painted with; with no picture, one white pixel
 **so the the shape shows its own colors
-on[SendPicture](picture.Picture, forUI.tog) > tog {
+on[SendPicture](picture.Picture, slot.whl) > tog {
     if picture.Width(0) {
         Picture { Width{{1}} Height{{1}} } > white
         for each i in 1 to 4 { byt {{255}} > white.Pixels }
-        [!SendPicture(white, forUI)] > Return
+        [!SendPicture(white, slot)] > Return
     }
     picture.Width * picture.Height * 4 > bytes
     [[trust]] {
@@ -561,13 +565,18 @@ on[SendPicture](picture.Picture, forUI.tog) > tog {
         [!SDL_SubmitGPUCommandBuffer(cmd)] > sent
         [!SDL_ReleaseGPUTransferBuffer(.Platform.Device, transfer)]
 
-        ** the new picture replaces the one before
-        if forUI {
+               ** the new picture replaces the one before
+        if slot(SlotAtlas) {
             if not .Platform.Atlas(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Atlas)] }
             texture > .Platform.Atlas
-        } else {
-            if not.Platform.Picture(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Picture)] }
+        }
+        if slot(SlotModel) {
+            if not .Platform.Picture(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Picture)] }
             texture > .Platform.Picture
+        }
+        if slot(SlotBackdrop) {
+            if not .Platform.Backdrop(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Backdrop)] }
+            texture > .Platform.Backdrop
         }
     }
     true > Return
@@ -647,7 +656,7 @@ on[Widen](v.dec{3}) > dec{4} {
     dec{4} {{v.X, v.Y, v.Z, 0.0}} > Return
 }
 ** One frame: the window cleared to a color, the shape drawn through a matrix, then shown
-on[DrawFrame](r.dec, g.dec, b.dec, world.Mat4, camera.Mat4, fov.dec, eye.dec{3}, sun.Sun, surface.Material, ui.List[FlatCorner], views.List[View]) {
+on[DrawFrame](r.dec, g.dec, b.dec, world.Mat4, camera.Mat4, fov.dec, eye.dec{3}, sun.Sun, surface.Material, ui.List[FlatCorner], views.List[View], backCount.whl) {
     Matrix { Row1{{world.Row1}} Row2{{world.Row2}} Row3{{world.Row3}} Row4{{world.Row4}} } > toWorld
     Lighting { SunDir{{[!Widen(sun.Direction)]}} SunColor{{[!Widen(sun.Color)]}} Ambient{{[!Widen(sun.Ambient)]}} Eye{{[!Widen(eye)]}} Look{{dec{4} {{surface.Shine, surface.Gloss, 0.0, 0.0}}}} } > lighting
     [!SendFlat(ui)]
@@ -747,9 +756,17 @@ on[DrawFrame](r.dec, g.dec, b.dec, world.Mat4, camera.Mat4, fov.dec, eye.dec{3},
                     [!SDL_PushGPUVertexUniformData(cmd, whlU {{0}}, flatTransforms, whlU {{128}})]
                     BufferBinding { Memory{{.Platform.Flat}} } > flatBinding
                     [!SDL_BindGPUVertexBuffers(pass, whlU {{0}}, flatBinding, whlU {{1}})]
+                    from > start
+                    ** the background
+                    if from(0) and backCount(>0) and not .Platform.Backdrop(0) {
+                        SamplerBinding { Texture{{.Platform.Backdrop}} Sampler{{.Platform.Sampler}} } > tiles
+                        [!SDL_BindGPUFragmentSamplers(pass, whlU {{0}}, tiles, whlU {{1}})]
+                        [!SDL_DrawGPUPrimitives(pass, whlU {{backCount}}, whlU {{1}}, whlU {{0}}, whlU {{0}})]
+                        backCount > start
+                    }
                     SamplerBinding { Texture{{.Platform.Atlas}} Sampler{{.Platform.Sampler}} } > letters
                     [!SDL_BindGPUFragmentSamplers(pass, whlU {{0}}, letters, whlU {{1}})]
-                    [!SDL_DrawGPUPrimitives(pass, whlU {{upTo - from}}, whlU {{1}}, whlU {{from}}, whlU {{0}})]
+                    if upTo(>start) { [!SDL_DrawGPUPrimitives(pass, whlU {{upTo - start}}, whlU {{1}}, whlU {{start}}, whlU {{0}})] }
                 }
                 [!SDL_EndGPURenderPass(pass)]
                 upTo > from
@@ -778,6 +795,9 @@ on[DrawFrame](r.dec, g.dec, b.dec, world.Mat4, camera.Mat4, fov.dec, eye.dec{3},
             [!SDL_ReleaseGPUTransferBuffer(.Platform.Device, .Platform.FlatTransfer)]
         }
         if not .Platform.Atlas(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Atlas)] }
+        if not .Platform.Backdrop(0) {
+            [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Backdrop)] 
+        }
         [!SDL_DestroyCursor(.Platform.CursorArrowShape)]
         [!SDL_DestroyCursor(.Platform.CursorNWSEShape)]
         [!SDL_DestroyCursor(.Platform.CursorNESWShape)]

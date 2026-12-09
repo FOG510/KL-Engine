@@ -1324,3 +1324,57 @@ on[RoutedInto](id.whl) > List[whl] {
     }
     from > Return
 }
+
+** the canvas's background.. a picture tiled across the window, and the haze
+**whether there's a background picture, how big one tile is in points, and whether the haze glows over it 
+.Backdrop = Shown.tog and TileW.dec and TileH.dec and Haze.tog { }
+
+**how strong the haze is in its corner, and partway out
+HazeCorner = 0.16
+HazeMiddle = 0.03
+**how far out the middle ring is, how far the haze reaches and how many slices make its curve
+HazeMiddleAt = 0.6
+HazeReach = 1.1
+HazeSteps = 16
+
+**uses a picture (already sent with SendPicture) as the background
+on[SetBackdrop](picture.Picture, density.dec, haze.tog) {
+    true > .Backdrop.Shown
+    dec {{picture.Width}} / density > .Backdrop.TileW
+    dec {{picture.Height}} / density > .Backdrop.TileH
+    haze > .Backdrop.Haze
+}
+
+** adds the background picture over the whole window
+on[AddBackdrop_ui](size.dec{2}) {
+    if not .Backdrop.Shown { Return }
+    dec{4} {{1.0, 1.0, 1.0, 1.0}} > white
+    dec{2} {{size.X / .Backdrop.TileW, size.Y / .Backdrop.TileH}} > far
+    FlatCorner { Pos{{dec{2} {{0.0, 0.0}}}} Col{{white}} UV{{dec{2} {{0.0, 0.0}}}} } > ui
+    FlatCorner { Pos{{dec{2} {{size.X, 0.0}}}} Col{{white}} UV{{dec{2} {{far.X, 0.0}}}} } > ui
+    FlatCorner { Pos{{size}} Col{{white}} UV{{far}} } > ui
+    FlatCorner { Pos{{dec{2} {{0.0, 0.0}}}} Col{{white}} UV{{dec{2} {{0.0, 0.0}}}} } > ui
+    FlatCorner { Pos{{size}} Col{{white}} UV{{far}} } > ui
+    FlatCorner { Pos{{dec{2} {{0.0, size.Y}}}} Col{{white}} UV{{dec{2} {{0.0, far.Y}}}} } > ui
+}
+
+** adds the haze.. accent color glowing out of the windows bottom-left corner
+on[AddHaze_ui](size.dec{2}) {
+    if not .Backdrop.Haze { Return }
+    [!Fade(AccentColor, HazeCorner)] > strong
+    [!Fade(AccentColor, HazeMiddle)] > faint
+    [!Fade(AccentColor, 0.0)] > clear
+    dec{2} {{0.0, size.Y}} > corner
+    size.X * HazeReach > reachX
+    size.Y * HazeReach > reachY
+    for each k in 1 to HazeSteps {
+        90.0 * dec {{k - 1}} / dec {{HazeSteps}} > a
+        90.0 * dec {{k}} / dec {{HazeSteps}} > b
+        dec{2} {{a.Sin * reachX * HazeMiddleAt, size.Y - a.Cos * reachY * HazeMiddleAt}} > middleA
+        dec{2} {{b.Sin * reachX * HazeMiddleAt, size.Y - b.Cos * reachY * HazeMiddleAt}} > middleB
+        dec{2} {{a.Sin * reachX, size.Y - a.Cos * reachY}} > edgeA
+        dec{2} {{b.Sin * reachX, size.Y - b.Cos * reachY}} > edgeB
+        [!AddTriangle_ui(corner, middleA, middleB, strong, faint, faint)]
+        [!AddQuad_ui(middleA, edgeA, edgeB, middleB, faint, clear, clear, faint)]
+    }
+}

@@ -7,6 +7,7 @@ Call km_read(out.Raw[byt]) <"KlangModel.c">
 Call km_picture_size(w.Ref[whl], h.Ref[whl]) > whl <"KlangModel.c">
 Call km_picture_read(out.Raw[byt]) <"KlangModel.c">
 Call km_free() <"KlangModel.c">
+Call km_load_picture(path.text) > whl <"KlangModel.c">
 Call malloc(size.whlSFU) > Raw[byt] <c>
 Call free(p.Raw[byt]) <c>
 
@@ -51,4 +52,28 @@ on[LoadModel](path.text) > Mesh {
         [!km_free]
     }
     mesh > Return
+}
+
+** Reads a picture file
+on[LoadPicture](path.text) > Picture {
+    Picture { } > picture
+    0 > w
+    0 > h
+    [[trust]] {
+        if [!km_load_picture(path)](0) {
+            [!fail("Can't read the picture {path}")]
+        }
+        [!km_picture_size(w, h)] > has
+        [!malloc(whlSFU {{w * h * 4}})] > bytes
+        [!km_picture_read(bytes)]
+        [!viewAs_bytes(byt)] > pixels
+        for each i in 1 to w * h * 4 {
+            pixels{i} > picture.Pixels
+        }
+        [!free(bytes)]
+        w > picture.Width
+        h > picture.Height
+        [!km_free]
+    }
+    picture > Return
 }

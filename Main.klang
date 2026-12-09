@@ -46,11 +46,14 @@ on[Frame] {
     ** the UI
     [!WindowSize] > size
     [!UpdateCanvas([!ReadPointer], size)]
-    List[FlatCorner] > ui
-    [!AddCanvas_ui] > views
-    [!AddScenes_ui(size)]
-    [!AddMenu_ui]
-    [!DrawFrame(WindowColor.X, WindowColor.Y, WindowColor.Z, world, camera, 60.0, eye, sun, look, ui, views)]
+   List[FlatCorner] > ui
+   [!AddBackdrop_ui(size)]
+   ui.Count > backCount
+   [!AddHaze_ui(size)]
+   [!AddCanvas_ui] > views
+   [!AddScenes_ui(size)]
+   [!AddMenu_ui]
+   [!DrawFrame(WindowColor.X, WindowColor.Y, WindowColor.Z, world, camera, 60.0, eye, sun, look, ui, views, backCount)]
 }
 
 if [!StartPlatform("Klang Engine", 1280, 720)] {
@@ -60,7 +63,15 @@ if [!StartPlatform("Klang Engine", 1280, 720)] {
             [!show("{why}, so there's no text")]
             Picture { } > atlas
         }
-        [!SendPicture(atlas, true)] > sentAtlas
+        [!SendPicture(atlas, SlotAtlas)] > sentAtlas
+        ** the canvas background
+        [!LoadPicture("Backgrounds/Haze.png")] > grain else(why) {
+            [!show("{why}, so the background is plain")]
+            Picture { } > grain
+        }
+        if not grain.Width(0) and [!SendPicture(grain, SlotBackdrop)] {
+            [!SetBackdrop(grain, [!PixelDensity], true)]
+        }
         ** two panels to mess with
         [!AddPanelToCanvas(40.0, 40.0, 360.0, 240.0, "Editor")]
         [!AddPanelToCanvas(440.0, 60.0, 240.0, 320.0, "Hierarchy")]
@@ -68,7 +79,7 @@ if [!StartPlatform("Klang Engine", 1280, 720)] {
             [!show("{why}, so here's the cube")]
             Mesh { Corners{{cube}} } > model
         }
-        if [!SendShape(model.Corners)] and [!SendPicture(model.Look, false)] {
+        if [!SendShape(model.Corners)] and [!SendPicture(model.Look, SlotModel)] {
             on { [!Frame] } > redraw
             [!RedrawWhileResizing(redraw)]
             while [!PollPlatform] {

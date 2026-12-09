@@ -172,3 +172,12 @@ int km_picture_size(int *width, int *height) {
 void km_picture_read(unsigned char *out) {
     if (pixels) memcpy(out, pixels, (size_t)picture_width * picture_height * 4);
 }
+
+// Reads a picture file on it's own
+int km_load_picture(const char *path) {
+    int channels;
+    km_free();
+    pixels = stbi_load(path, &picture_width, &picture_height, &channels, 4);
+    if (!pixels) { picture_width = 0; picture_height = 0; return 0; }
+    return 1;
+}
