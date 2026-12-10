@@ -102,3 +102,10 @@ on[DeleteHolder](holder.whl) {
     kept > .World.Items
     if [!ItemAt(.World.Selected)](0) { 0 > .World.Selected }
 }
+
+** gives item id a new name.. empty name keeps the old one
+on[RenameItem](id.whl, name.text) {
+    if name.Count(0) { Return }
+    [!ItemAt(id)] > at
+    if not at(0) { name > .World.Items{at}.Name }
+}

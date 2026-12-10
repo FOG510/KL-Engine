@@ -14,6 +14,9 @@ Call SDL_CreateSystemCursor(shape.whl) > Raw[byt] <SDL3>
 Call SDL_SetCursor(cursor.Raw[byt]) > tog <SDL3>
 Call SDL_DestroyCursor(cursor.Raw[byt]) <SDL3>
 Call SDL_Quit() <SDL3>
+Call SDL_StartTextInput(window.Raw[byt]) > tog <SDL3>
+Call SDL_StopTextInput(window.Raw[byt]) > tog <SDL3>
+Call kt_event_text(event.Raw[byt]) > text <"KlangText.c">
 Call malloc(size.whlSFU) > Raw[byt] <c>
 Call calloc(count.whlSFU, size.whlSFU) > Raw[byt] <c>
 Call strdup(t.text) > Raw[byt] <c>
@@ -76,6 +79,15 @@ EventQuit = 256
 EventKeyDown = 768
 EventExposed = 516
 ScanEscape = 41
+EventTextInput = 771
+ScanReturn = 40
+ScanBackspace = 42
+ScanDelete = 76
+ScanRight = 79
+ScanLeft = 80
+ScanDown = 81
+ScanUp = 82
+ScanPadEnter = 88
 EventMouseMotion = 1024
 EventMouseDown = 1025
 EventMouseUp = 1026
@@ -211,10 +223,15 @@ Material = Shine.dec and Gloss.dec
 and Width.whlU and Height.whlU and DepthWidth.whlU and DepthHeight.whlU and Redraw.Act[] and Picture.Raw[byt] and Sampler.Raw[byt] and FlatPipeline.Raw[byt]
 and Flat.Raw[byt] and FlatTransfer.Raw[byt] and FlatRoom.whl and Atlas.Raw[byt] and MouseX.dec and MouseY.dec and MouseDown.tog and MousePressed.tog 
 and MouseReleased.tog and MouseRightPressed.tog and CursorArrowShape.Raw[byt] and CursorNWSEShape.Raw[byt] and CursorNESWShape.Raw[byt] and CursorEWShape.Raw[byt] and CursorNSShape.Raw[byt] and Cursor.whl
-and PointsW.whl and PointsH.whl and MouseMiddleDown.tog and WheelX.dec and WheelY.dec and Alt.tog and Backdrop.Raw[byt] [[private]] { } 
+and PointsW.whl and PointsH.whl and MouseMiddleDown.tog and WheelX.dec and WheelY.dec and Alt.tog and Backdrop.Raw[byt]
+and MouseDouble.tog and TextOn.tog and Typed.text and KeyBack.whl and KeyForward.whl and KeyLeft.whl and KeyRight.whl and KeyStart.whl 
+and KeyEnd.whl and KeyDone.tog and KeyCancel.tog [[private]] { } 
 
 ** the mouse pointer
-Pointer = X.dec and Y.dec and Down.tog and Pressed.tog and Released.tog and RightPressed.tog and MiddleDown.tog and WheelX.dec and WheelY.dec and Alt.tog
+Pointer = X.dec and Y.dec and Down.tog and Pressed.tog and Released.tog and RightPressed.tog and MiddleDown.tog and WheelX.dec and WheelY.dec and Alt.tog and Double.tog
+
+**what was typed this frame.. the letters, and how many times each editing key went down
+Typing = Words.text and Back.whl and Forward.whl and Left.whl and Right.whl and Start.whl and End.whl and Done.tog and Cancel.tog
 
 on[StartPlatform](title.text, w.whl, h.whl) > tog{
     [[trust]] {
@@ -259,6 +276,16 @@ on[PollPlatform] > tog {
     false > .Platform.MouseRightPressed
     0.0 > .Platform.WheelX
     0.0 > .Platform.WheelY
+    false > .Platform.MouseDouble
+    "" > .Platform.Typed
+    0 > .Platform.KeyBack
+    0 > .Platform.KeyForward
+    0 > .Platform.KeyLeft
+    0 > .Platform.KeyRight
+    0 > .Platform.KeyStart
+    0 > .Platform.KeyEnd
+    false > .Platform.KeyDone
+    false > .Platform.KeyCancel
     [[trust]] {
         [!viewAs_.Platform.Events(whlU)] > event 
         [!viewAs_.Platform.Events(dec)] > places
@@ -276,6 +303,8 @@ on[PollPlatform] > tog {
                 places{9} > .Platform.MouseY
                 true > .Platform.MouseDown
                 true > .Platform.MousePressed
+                ** byte 27 counts the clicks in a row.. 2 is a double click
+                if bytes{27}(>1) { true > .Platform.MouseDouble }
             }
             if kind(EventMouseDown) and bytes{25}(MouseRight) {
                 places{8} > .Platform.MouseX
@@ -293,7 +322,25 @@ on[PollPlatform] > tog {
                 false > .Platform.MouseDown
                 true > .Platform.MouseReleased
             }
-            if kind(EventKeyDown) and event{7}(ScanEscape) {
+            ** the keys that edit typed words
+            if kind(EventKeyDown) {
+                event{7} > key
+                if key(ScanBackspace) { .Platform.KeyBack + 1 > .Platform.KeyBack }
+                if key(ScanDelete) { .Platform.KeyForward + 1 > .Platform.KeyForward }
+                if key(ScanLeft) { .Platform.KeyLeft + 1 > .Platform.KeyLeft }
+                if key(ScanRight) { .Platform.KeyRight + 1 > .Platform.KeyRight }
+                if key(ScanUp) { .Platform.KeyStart + 1 > .Platform.KeyStart }
+                if key(ScanDown) { .Platform.KeyEnd + 1 > .Platform.KeyEnd }
+                if key(ScanReturn) or key(ScanPadEnter) { true > .Platform.KeyDone }
+                if key(ScanEscape) { true > .Platform.KeyCancel }
+            }
+            ** letters typed while typing is on, in the order thy come
+            if kind(EventTextInput) {
+                [!kt_event_text(.Platform.Events)] > typed
+                "{.Platform.Typed}{typed}" > .Platform.Typed
+            }
+            **Escape quits, unless its cancelling some typing
+            if kind(EventKeyDown) and event{7}(ScanEscape) and not .Platform.TextOn {
                 false > open }
             }
             **whether either "alt/option" key is held
@@ -602,7 +649,8 @@ on[RedrawWhileResizing](draw.Act[]) {
 ** the mouse pointer as of the last PollPlatform
 on[ReadPointer] > Pointer {
     Pointer { X{{.Platform.MouseX}} Y{{.Platform.MouseY}} Down{{.Platform.MouseDown}} Pressed{{.Platform.MousePressed}} Released{{.Platform.MouseReleased}}
-     RightPressed{{.Platform.MouseRightPressed}} MiddleDown{{.Platform.MouseMiddleDown}} WheelX{{.Platform.WheelX}} WheelY{{.Platform.WheelY}} Alt{{.Platform.Alt}} } > Return
+     RightPressed{{.Platform.MouseRightPressed}} MiddleDown{{.Platform.MouseMiddleDown}} WheelX{{.Platform.WheelX}} WheelY{{.Platform.WheelY}} Alt{{.Platform.Alt}}
+     Double{{.Platform.MouseDouble}} } > Return
 }
 
 ** the window's size in points
@@ -810,4 +858,20 @@ on[DrawFrame](r.dec, g.dec, b.dec, world.Mat4, camera.Mat4, fov.dec, eye.dec{3},
         [!SDL_DestroyWindow(.Platform.Window)]
         [!SDL_Quit]
         }
+}
+
+** starts and stops typing
+on[StartTyping] {
+    [[trust]] { [!SDL_StartTextInput(.Platform.Window)] > started }
+    true > .Platform.TextOn
+}
+on[StopTyping] {
+    [[trust]] { [!SDL_StopTextInput(.Platform.Window)] > stopped }
+    false > .Platform.TextOn
+}
+
+** what was typed this frame
+on[ReadTyping] > Typing {
+    Typing { Words{{.Platform.Typed}} Back{{.Platform.KeyBack}} Forward{{.Platform.KeyForward}} Left{{.Platform.KeyLeft}}
+Right{{.Platform.KeyRight}} Start{{.Platform.KeyStart}} End{{.Platform.KeyEnd}} Done{{.Platform.KeyDone}} Cancel{{.Platform.KeyCancel}} } > Return 
 }

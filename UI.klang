@@ -227,6 +227,13 @@ on[UpdateCanvas](screen.Pointer, size.dec{2}) {
         [!UpdateMenu(screen, size)]
         Return
     }
+    ** a name being typed takes the keys; a click anywhere keeps name then goes on 
+    if .Edit.Open {
+        [!UpdateEdit([!ReadTyping])] > state
+        if screen.Pressed or screen.RightPressed { EditDone > state }
+        if state(EditDone) { [!RenameItem(.Edit.Target, .Edit.Words)] }
+        if not state(EditTyping) { [!StopEdit] }
+    }
 
     ** a right click opens the menu for what's under the mouse 
     if screen.RightPressed and not .Canvas.Held and .Scenes.Held(0) and .Scenes.Wiring(0) and .Canvas.Routing(0) {
@@ -292,7 +299,7 @@ on[UpdateCanvas](screen.Pointer, size.dec{2}) {
             p.H > .Canvas.StartH
             ** a press in a Hierarchy's body goes to its tree
             if not .Canvas.Held and p.Title("Hierarchy") {
-                [!PressTree(p, mouse.X, mouse.Y)] 
+                [!PressTree(p, mouse.X, mouse.Y, mouse.Double)] 
             }
         }
     }
@@ -440,8 +447,11 @@ on[OpenMenuAt](screen.Pointer, size.dec{2}) {
                 if not row(0) { .Tree.Rows{row}.Id > .Tree.MenuItem }
                 "Add Key" > items
                 "Add Folder" > items
-                if not .Tree.MenuItem(0) { "Delete" > items }
-            }
+                if not .Tree.MenuItem(0) { 
+                    "Rename" > items
+                    "Delete" > items
+                }
+            }    
             if [!Sends(.Canvas.Panels{target})] or [!Takes(.Canvas.Panels{target})] { "Unroute" > items }
             "Close Panel" > items
         }
@@ -497,6 +507,7 @@ on[DoMenu](choice.text, target.whl, x.dec, y.dec) {
     if choice("Add Folder") { [!AddItem(true, [!FolderHome(.Tree.MenuItem)], .Canvas.Panels{target}.Id)] > made }
     if choice("Unroute") { [!Unroute(.Canvas.Panels{target}.Id)] }
     if choice("Delete") { [!DeleteItem(.Tree.MenuItem)] }
+    if choice("Rename") { [!StartEdit(.World.Items{[!ItemAt(.Tree.MenuItem)]}.Name, .Tree.MenuItem)] }
     if choice("Reset View") {
         1.0 > .Canvas.Zoom
         0.0 > .Canvas.PanX
@@ -1158,7 +1169,7 @@ on[TreeRowAt](p.Panel, mx.dec, my.dec) > whl {
 }
 
 ** a press in the Hierarchy.. on a fold arrow it opens or closes, on a row it selects (may start a drag)
-on[PressTree](p.Panel, mx.dec, my.dec) {
+on[PressTree](p.Panel, mx.dec, my.dec, double.tog) {
     [!TreeRowAt(p, mx, my)] > row
     if row(0) {
         0 > .World.Selected
@@ -1171,7 +1182,13 @@ on[PressTree](p.Panel, mx.dec, my.dec) {
         not .World.Items{at}.Open > .World.Items{at}.Open
         Return
     }
+    r.Id(.World.Selected) > wasSelected
     r.Id > .World.Selected
+    ** a double click on a row starts renaming it, if the first click was on this row too
+    if double and wasSelected {
+        [!StartEdit(.World.Items{at}.Name, r.Id)]
+        Return
+    }
     r.Id > .Tree.Holding
     false > .Tree.Moved
     mx > .Tree.FromX
@@ -1243,7 +1260,14 @@ on[AddTree_ui](p.Panel) {
             [!AddPort_ui(x + 18.0, mid, mark)]
             TextColor > words
         }
-        [!AddText_ui(item.Name, x + 30.0, y + (RowH - [!LineHeight]) / 2.0, words)]
+        x + 30.0 > textX
+        y + (RowH - [!LineHeight]) / 2.0 > textY
+        if .Edit.Open and r.Id(.Edit.Target) {
+            ** being renamed.. a field with the typed words and the caret
+            [!AddField_ui(textX - FieldPad, y + 2.0, p.X + p.W - BorderSize - FieldPad - textX, RowH - 4.0, textX, textY)]
+        } else {
+            [!AddText_ui(item.Name, textX, textY, words)]
+        }
 
     }
 }
@@ -1377,4 +1401,81 @@ on[AddHaze_ui](size.dec{2}) {
         [!AddTriangle_ui(corner, middleA, middleB, strong, faint, faint)]
         [!AddQuad_ui(middleA, edgeA, edgeB, middleB, faint, clear, clear, faint)]
     }
+}
+
+** typing.. one line of words being edited
+** words being typed
+.Edit = Open.tog and Words.text and Caret.whl and Target.whl and Before.text { }
+
+**what a frame of typing ended with 
+EditTyping = 0
+EditDone = 1
+EditCancel = 2
+
+** how far a fields box reaches past its word
+FieldPad = 4.0
+CaretW = 1.5
+
+** starts editing words
+on[StartEdit](words.text, target.whl) {
+    true > .Edit.Open
+    words > .Edit.Words
+    words > .Edit.Before
+    words.Count > .Edit.Caret
+    target > .Edit.Target
+    [!StartTyping]
+}
+on[StopEdit] {
+    false > .Edit.Open
+    0 > .Edit.Target
+    [!StopTyping]
+}
+
+** letters from to upTo of t 
+on[Piece](t.text, from.whl, upTo.whl) > text {
+    if upTo(<from) {"" > Return }
+    t{from to upTo} > Return
+}
+** one frame of typing
+on[UpdateEdit](keys.Typing) > whl {
+    if keys.Cancel {
+        .Edit.Before > .Edit.Words
+        EditCancel > Return
+    }
+    if not keys.Words.Count(0) {
+        [!Piece(.Edit.Words, 1, .Edit.Caret)] > before
+        [!Piece(.Edit.Words, .Edit.Caret + 1, .Edit.Words.Count)] > after
+        "{before}{keys.Words}{after}" > .Edit.Words
+        .Edit.Caret + keys.Words.Count > .Edit.Caret
+    }
+    for each k in 1 to keys.Back {
+        if .Edit.Caret(>0) {
+            "{[!Piece(.Edit.Words, 1, .Edit.Caret - 1)]} {[!Piece(.Edit.Words, .Edit.Caret + 1, .Edit.Words.Count)]}" > .Edit.Words
+            .Edit.Caret - 1 > .Edit.Caret
+        }
+    }
+    for each k in 1 to keys.Forward {
+        if .Edit.Caret(<.Edit.Words.Count) {
+            "{[!Piece(.Edit.Words, 1, .Edit.Caret)]} {[!Piece(.Edit.Words, .Edit.Caret + 2, .Edit.Words.Count)]}" > .Edit.Words
+        }
+    }
+    for each k in 1 to keys.Left {
+        if .Edit.Caret(>0) { .Edit.Caret - 1 > .Edit.Caret }
+    }
+    for each k in 1 to keys.Right {
+        if .Edit.Caret(<.Edit.Words.Count) { .Edit.Caret + 1 > .Edit.Caret }
+    }
+    if not keys.Start(0) { 0 > .Edit.Caret }
+    if not keys.End(0) { .Edit.Words.Count > .Edit.Caret }
+    if keys.Done { EditDone > Return }
+    EditTyping > Return
+}
+
+** adds a field being typed in..
+on[AddField_ui](x.dec, y.dec, w.dec, h.dec, textX.dec, textY.dec) {
+    [!AddBox_ui(x, y, w, h, TitleLineColor)]
+    [!AddCutOutline_ui(x, y, w, h, 0.0, AccentColor)]
+    [!AddText_ui(.Edit.Words, textX, textY, TextColor)]
+    textX + [!TextWidth([!Piece(.Edit.Words, 1, .Edit.Caret)])] > caretX
+    [!AddBox_ui(caretX, y + 3.0, CaretW, h - 6.0, TextColor)]
 }
