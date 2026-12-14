@@ -229,7 +229,19 @@ on[UpdateCanvas](screen.Pointer, size.dec{2}) {
     }
     ** a name being typed takes the keys; a click anywhere keeps name then goes on 
     if .Edit.Open {
-        [!UpdateEdit([!ReadTyping])] > state
+        [!ReadTyping] > keys
+        [!UpdateEdit(keys)] > state
+        [!ToCanvas(screen)] > at
+        if state(EditTyping) and .Edit.Dragging {
+            [!CaretAt(at.X)] > .Edit.Caret
+            if screen.Released { false > .Edit.Dragging }
+            Return
+        }
+        if state(EditTyping) and screen.Pressed and [!InField(at.X, at.Y)] {
+            [!PressField(at.X, screen.Double, keys.Shift)]
+            [!ShowCursor(CursorArrow)]
+            Return
+        }
         if screen.Pressed or screen.RightPressed { EditDone > state }
         if state(EditDone) { [!RenameItem(.Edit.Target, .Edit.Words)] }
         if not state(EditTyping) { [!StopEdit] }
@@ -1405,77 +1417,179 @@ on[AddHaze_ui](size.dec{2}) {
 
 ** typing.. one line of words being edited
 ** words being typed
-.Edit = Open.tog and Words.text and Caret.whl and Target.whl and Before.text { }
+.Edit = Open.tog and Words.text and Caret.whl and Anchor.whl and Target.whl and Before.text and Dragging.tog
+and FieldX.dec and FieldY.dec and FieldW.dec and FieldH.dec and TextX.dec { }
 
-**what a frame of typing ended with 
+** what a frame of typing ended with
 EditTyping = 0
 EditDone = 1
 EditCancel = 2
 
-** how far a fields box reaches past its word
+** how far a field's box reaches past its words, how wide the caret is, and how strong the selection's color is
 FieldPad = 4.0
 CaretW = 1.5
+SelectSolid = 0.35
 
-** starts editing words
+** starts editing words (for target, like a Key's Id), with all of them selected, so typing replaces them
 on[StartEdit](words.text, target.whl) {
     true > .Edit.Open
     words > .Edit.Words
     words > .Edit.Before
     words.Count > .Edit.Caret
+    0 > .Edit.Anchor
     target > .Edit.Target
+    false > .Edit.Dragging
     [!StartTyping]
 }
 on[StopEdit] {
     false > .Edit.Open
     0 > .Edit.Target
+    false > .Edit.Dragging
     [!StopTyping]
 }
 
-** letters from to upTo of t 
+** letters from to upTo of t (nothing if upTo is before from)
 on[Piece](t.text, from.whl, upTo.whl) > text {
-    if upTo(<from) {"" > Return }
+    if upTo(<from) { "" > Return }
     t{from to upTo} > Return
 }
-** one frame of typing
+
+** where the selection starts and ends (the same when nothing's selected)
+on[SelectStart] > whl {
+    if .Edit.Anchor(<.Edit.Caret) { .Edit.Anchor > Return }
+    .Edit.Caret > Return
+}
+on[SelectEnd] > whl {
+    if .Edit.Anchor(>.Edit.Caret) { .Edit.Anchor > Return }
+    .Edit.Caret > Return
+}
+
+** takes the selected letters out, leaving the caret where they were
+on[CutSelection] {
+    [!SelectStart] > from
+    [!SelectEnd] > upTo
+    "{[!Piece(.Edit.Words, 1, from)]}{[!Piece(.Edit.Words, upTo + 1, .Edit.Words.Count)]}" > .Edit.Words
+    from > .Edit.Caret
+    from > .Edit.Anchor
+}
+
+** one frame of typing: letters replace the selection (or go in at the caret), Backspace and Delete take out the
+** selection (or one letter on either side), the arrows move the caret (with Shift, they stretch the selection), and
+** Command-A selects everything.. gives back whether it's still typing, done (Enter) or cancelled (Escape)
 on[UpdateEdit](keys.Typing) > whl {
     if keys.Cancel {
         .Edit.Before > .Edit.Words
         EditCancel > Return
     }
+    if keys.All {
+        0 > .Edit.Anchor
+        .Edit.Words.Count > .Edit.Caret
+    }
     if not keys.Words.Count(0) {
+        [!CutSelection]
         [!Piece(.Edit.Words, 1, .Edit.Caret)] > before
         [!Piece(.Edit.Words, .Edit.Caret + 1, .Edit.Words.Count)] > after
         "{before}{keys.Words}{after}" > .Edit.Words
         .Edit.Caret + keys.Words.Count > .Edit.Caret
+        .Edit.Caret > .Edit.Anchor
     }
     for each k in 1 to keys.Back {
-        if .Edit.Caret(>0) {
-            "{[!Piece(.Edit.Words, 1, .Edit.Caret - 1)]} {[!Piece(.Edit.Words, .Edit.Caret + 1, .Edit.Words.Count)]}" > .Edit.Words
-            .Edit.Caret - 1 > .Edit.Caret
+        if not .Edit.Anchor(.Edit.Caret) {
+            [!CutSelection]
+        } else {
+            if .Edit.Caret(>0) {
+                "{[!Piece(.Edit.Words, 1, .Edit.Caret - 1)]}{[!Piece(.Edit.Words, .Edit.Caret + 1, .Edit.Words.Count)]}" > .Edit.Words
+                .Edit.Caret - 1 > .Edit.Caret
+                .Edit.Caret > .Edit.Anchor
+            }
         }
     }
     for each k in 1 to keys.Forward {
-        if .Edit.Caret(<.Edit.Words.Count) {
-            "{[!Piece(.Edit.Words, 1, .Edit.Caret)]} {[!Piece(.Edit.Words, .Edit.Caret + 2, .Edit.Words.Count)]}" > .Edit.Words
+        if not .Edit.Anchor(.Edit.Caret) {
+            [!CutSelection]
+        } else {
+            if .Edit.Caret(<.Edit.Words.Count) {
+                "{[!Piece(.Edit.Words, 1, .Edit.Caret)]}{[!Piece(.Edit.Words, .Edit.Caret + 2, .Edit.Words.Count)]}" > .Edit.Words
+            }
         }
     }
     for each k in 1 to keys.Left {
-        if .Edit.Caret(>0) { .Edit.Caret - 1 > .Edit.Caret }
+        ** without Shift, a selection closes to its start; otherwise the caret steps left
+        if not keys.Shift and not .Edit.Anchor(.Edit.Caret) {
+            [!SelectStart] > .Edit.Caret
+        } else {
+            if .Edit.Caret(>0) { .Edit.Caret - 1 > .Edit.Caret }
+        }
+        if not keys.Shift { .Edit.Caret > .Edit.Anchor }
     }
     for each k in 1 to keys.Right {
-        if .Edit.Caret(<.Edit.Words.Count) { .Edit.Caret + 1 > .Edit.Caret }
+        if not keys.Shift and not .Edit.Anchor(.Edit.Caret) {
+            [!SelectEnd] > .Edit.Caret
+        } else {
+            if .Edit.Caret(<.Edit.Words.Count) { .Edit.Caret + 1 > .Edit.Caret }
+        }
+        if not keys.Shift { .Edit.Caret > .Edit.Anchor }
     }
-    if not keys.Start(0) { 0 > .Edit.Caret }
-    if not keys.End(0) { .Edit.Words.Count > .Edit.Caret }
+    if not keys.Start(0) {
+        0 > .Edit.Caret
+        if not keys.Shift { 0 > .Edit.Anchor }
+    }
+    if not keys.End(0) {
+        .Edit.Words.Count > .Edit.Caret
+        if not keys.Shift { .Edit.Caret > .Edit.Anchor }
+    }
     if keys.Done { EditDone > Return }
     EditTyping > Return
 }
 
-** adds a field being typed in..
+** whether a place on the canvas is inside the field
+on[InField](x.dec, y.dec) > tog {
+    not x(<.Edit.FieldX) and not x(>.Edit.FieldX + .Edit.FieldW) and not y(<.Edit.FieldY) and not y(>.Edit.FieldY + .Edit.FieldH) > Return
+}
+
+** the caret's place for the mouse at x on the canvas: after the last letter whose middle is left of the mouse
+on[CaretAt](x.dec) > whl {
+    x - .Edit.TextX > want
+    0.0 > last
+    0 > best
+    for each n in 1 to .Edit.Words.Count {
+        [!TextWidth([!Piece(.Edit.Words, 1, n)])] > w
+        if want(>(last + w) / 2.0) { n > best }
+        w > last
+    }
+    best > Return
+}
+
+** a press in the field: a double-click selects it all; otherwise the caret goes under the mouse and a drag
+** selects from there (with Shift, the selection stretches from where it was)
+on[PressField](x.dec, double.tog, shift.tog) {
+    if double {
+        0 > .Edit.Anchor
+        .Edit.Words.Count > .Edit.Caret
+        Return
+    }
+    [!CaretAt(x)] > .Edit.Caret
+    if not shift { .Edit.Caret > .Edit.Anchor }
+    true > .Edit.Dragging
+}
+
+** adds a field being typed in: a dark box with a purple outline, the selection's color behind the selected
+** letters, the words, and the caret (only when nothing's selected).. and remembers where it is, for the mouse
 on[AddField_ui](x.dec, y.dec, w.dec, h.dec, textX.dec, textY.dec) {
+    x > .Edit.FieldX
+    y > .Edit.FieldY
+    w > .Edit.FieldW
+    h > .Edit.FieldH
+    textX > .Edit.TextX
     [!AddBox_ui(x, y, w, h, TitleLineColor)]
     [!AddCutOutline_ui(x, y, w, h, 0.0, AccentColor)]
+    if .Edit.Anchor(.Edit.Caret) {
+        textX + [!TextWidth([!Piece(.Edit.Words, 1, .Edit.Caret)])] > caretX
+        [!AddBox_ui(caretX, y + 3.0, CaretW, h - 6.0, TextColor)]
+    } else {
+        textX + [!TextWidth([!Piece(.Edit.Words, 1, [!SelectStart])])] > fromX
+        textX + [!TextWidth([!Piece(.Edit.Words, 1, [!SelectEnd])])] > upToX
+        [!AddBox_ui(fromX, y + 3.0, upToX - fromX, h - 6.0, [!Fade(AccentColor, SelectSolid)])]
+    }
     [!AddText_ui(.Edit.Words, textX, textY, TextColor)]
-    textX + [!TextWidth([!Piece(.Edit.Words, 1, .Edit.Caret)])] > caretX
-    [!AddBox_ui(caretX, y + 3.0, CaretW, h - 6.0, TextColor)]
 }

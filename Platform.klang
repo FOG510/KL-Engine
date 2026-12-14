@@ -88,6 +88,13 @@ ScanLeft = 80
 ScanDown = 81
 ScanUp = 82
 ScanPadEnter = 88
+ScanA = 4
+ScanLeftShift = 225
+ScanRightShift = 229
+ScanLeftControl = 224
+ScanRightControl = 228
+ScanLeftCommand = 227
+ScanRightCommand = 231
 EventMouseMotion = 1024
 EventMouseDown = 1025
 EventMouseUp = 1026
@@ -225,13 +232,13 @@ and Flat.Raw[byt] and FlatTransfer.Raw[byt] and FlatRoom.whl and Atlas.Raw[byt] 
 and MouseReleased.tog and MouseRightPressed.tog and CursorArrowShape.Raw[byt] and CursorNWSEShape.Raw[byt] and CursorNESWShape.Raw[byt] and CursorEWShape.Raw[byt] and CursorNSShape.Raw[byt] and Cursor.whl
 and PointsW.whl and PointsH.whl and MouseMiddleDown.tog and WheelX.dec and WheelY.dec and Alt.tog and Backdrop.Raw[byt]
 and MouseDouble.tog and TextOn.tog and Typed.text and KeyBack.whl and KeyForward.whl and KeyLeft.whl and KeyRight.whl and KeyStart.whl 
-and KeyEnd.whl and KeyDone.tog and KeyCancel.tog [[private]] { } 
+and KeyEnd.whl and KeyDone.tog and KeyCancel.tog and KeyA.whl and Shift.tog and KeyAll.tog [[private]] { } 
 
 ** the mouse pointer
 Pointer = X.dec and Y.dec and Down.tog and Pressed.tog and Released.tog and RightPressed.tog and MiddleDown.tog and WheelX.dec and WheelY.dec and Alt.tog and Double.tog
 
 **what was typed this frame.. the letters, and how many times each editing key went down
-Typing = Words.text and Back.whl and Forward.whl and Left.whl and Right.whl and Start.whl and End.whl and Done.tog and Cancel.tog
+Typing = Words.text and Back.whl and Forward.whl and Left.whl and Right.whl and Start.whl and End.whl and Done.tog and Cancel.tog and Shift.tog and All.tog
 
 on[StartPlatform](title.text, w.whl, h.whl) > tog{
     [[trust]] {
@@ -286,6 +293,7 @@ on[PollPlatform] > tog {
     0 > .Platform.KeyEnd
     false > .Platform.KeyDone
     false > .Platform.KeyCancel
+    0 > .Platform.KeyA
     [[trust]] {
         [!viewAs_.Platform.Events(whlU)] > event 
         [!viewAs_.Platform.Events(dec)] > places
@@ -333,6 +341,7 @@ on[PollPlatform] > tog {
                 if key(ScanDown) { .Platform.KeyEnd + 1 > .Platform.KeyEnd }
                 if key(ScanReturn) or key(ScanPadEnter) { true > .Platform.KeyDone }
                 if key(ScanEscape) { true > .Platform.KeyCancel }
+                if key(ScanA) { .Platform.KeyA + 1 > .Platform.KeyA }
             }
             ** letters typed while typing is on, in the order thy come
             if kind(EventTextInput) {
@@ -348,6 +357,10 @@ on[PollPlatform] > tog {
             [!SDL_GetKeyboardState(keyCount)] > keys
             [!viewAs_keys(byt)] > held
             held{ScanLeftAlt + 1}(1) or held{ScanRightAlt + 1}(1) > .Platform.Alt
+            ** shift for stretching a selection, and Command-A(control-A) for selecting everything
+            held{ScanLeftShift + 1}(1) or held{ScanRightShift + 1}(1) > .Platform.Shift
+            held{ScanLeftCommand + 1}(1) or held{ScanRightCommand + 1}(1) or held{ScanLeftControl + 1}(1) or held{ScanRightControl + 1}(1) > command
+            command and not .Platform.KeyA(0) > .Platform.KeyAll
         }
         open > Return
     }
@@ -873,5 +886,7 @@ on[StopTyping] {
 ** what was typed this frame
 on[ReadTyping] > Typing {
     Typing { Words{{.Platform.Typed}} Back{{.Platform.KeyBack}} Forward{{.Platform.KeyForward}} Left{{.Platform.KeyLeft}}
-Right{{.Platform.KeyRight}} Start{{.Platform.KeyStart}} End{{.Platform.KeyEnd}} Done{{.Platform.KeyDone}} Cancel{{.Platform.KeyCancel}} } > Return 
+Right{{.Platform.KeyRight}} Start{{.Platform.KeyStart}} End{{.Platform.KeyEnd}} Done{{.Platform.KeyDone}} Cancel{{.Platform.KeyCancel}}
+Shift{{.Platform.Shift}} All{{.Platform.KeyAll}} } > Return 
+
 }
