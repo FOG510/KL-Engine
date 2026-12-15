@@ -73,8 +73,9 @@ if [!StartPlatform("Klang Engine", 1280, 720)] {
             [!SetBackdrop(grain, [!PixelDensity], true)]
         }
         ** two panels to mess with
-        [!AddPanelToCanvas(40.0, 40.0, 360.0, 240.0, "Editor")]
-        [!AddPanelToCanvas(440.0, 60.0, 240.0, 320.0, "Hierarchy")]
+        [!AddPanelToCanvas(680.0, 40.0, 480.0, 320.0, "Editor")]
+        [!AddHierarchy(380.0, 40.0)] > hierarchy
+        [!Route(hierarchy, 1)]
         [!LoadModel("Models/Duck.glb")] > model else(why) {
             [!show("{why}, so here's the cube")]
             Mesh { Corners{{cube}} } > model

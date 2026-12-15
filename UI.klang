@@ -272,6 +272,11 @@ on[UpdateCanvas](screen.Pointer, size.dec{2}) {
         [!ShowCursor(CursorArrow)]
         Return
     }
+    ** a number in an inspector being dragged
+    if not .Scrub.Key(0) {
+        [!DragScrub(screen)]
+        Return
+    }
     ** pressing a Hierarchy's port starts pulling a route from it
     [!RoutePortAt(mouse.X, mouse.Y)] > port
     if mouse.Pressed and not port(0) {
@@ -312,6 +317,10 @@ on[UpdateCanvas](screen.Pointer, size.dec{2}) {
             ** a press in a Hierarchy's body goes to its tree
             if not .Canvas.Held and p.Title("Hierarchy") {
                 [!PressTree(p, mouse.X, mouse.Y, mouse.Double)] 
+            }
+            ** and in the inspector's body to its numbers
+            if not .Canvas.Held and p.Title("Inspector") {
+                [!PressInspector(p, mouse.X, mouse.Y, screen.X)] 
             }
         }
     }
@@ -380,6 +389,7 @@ on[AddCanvas_ui] > List[View] {
         }
         [!AddPanel_ui(p.X, p.Y, p.W, p.H, p.Title, i(.Canvas.Panels.Count))]
         if p.Title("Hierarchy") { [!AddTree_ui(p)] }
+        if p.Title("Inspector") { [!AddInspector_ui(p)] }
 
         **its ports.. a Hierarchy sends out of its right. an editor takes in on its left
         [!Fade(BorderColor, SceneEdge)] > portColor
@@ -450,6 +460,7 @@ on[OpenMenuAt](screen.Pointer, size.dec{2}) {
         if target(0) {
             "Add Editor" > items
             "Add Hierarchy" > items
+            "Add Inspector" > items
             "Reset View" > items
         } else {
             ** a Hierarchy > keys and folders added under the one right click
@@ -514,7 +525,8 @@ on[UpdateMenu](mouse.Pointer, size.dec{2}) {
 ** does a menu choice: target is the panel it was opened on
 on[DoMenu](choice.text, target.whl, x.dec, y.dec) {
     if choice("Add Editor") { [!AddPanelToCanvas(x / .Canvas.Zoom + .Canvas.PanX, y / .Canvas.Zoom + .Canvas.PanY, 480.0, 320.0, "Editor")] }
-    if choice("Add Hierarchy") { [!AddPanelToCanvas(x / .Canvas.Zoom + .Canvas.PanX, y / .Canvas.Zoom + .Canvas.PanY, 260.0, 360.0, "Hierarchy")] }
+    if choice("Add Hierarchy") { [!AddHierarchy(x / .Canvas.Zoom + .Canvas.PanX, y / .Canvas.Zoom + .Canvas.PanY)] > added }
+    if choice("Add Inspector") { [!AddPanelToCanvas(x / .Canvas.Zoom + .Canvas.PanX, y / .Canvas.Zoom + .Canvas.PanY, InspectorW, InspectorH, "Inspector")] }
     if choice("Add Key") { [!AddItem(false, .Tree.MenuItem, .Canvas.Panels{target}.Id)] > made }
     if choice("Add Folder") { [!AddItem(true, [!FolderHome(.Tree.MenuItem)], .Canvas.Panels{target}.Id)] > made }
     if choice("Unroute") { [!Unroute(.Canvas.Panels{target}.Id)] }
@@ -529,15 +541,9 @@ on[DoMenu](choice.text, target.whl, x.dec, y.dec) {
     if choice("Delete Scene") { [!DeleteScene(target)] }
     if choice("Disconnect") { [!CutCables(target, false)] }
     if choice("Close Panel") {
-        ** its routes go, and a Hierarchy's keys go with it
-        .Canvas.Panels{target}.Id > id
-        [!Unroute(id)]
-        [!DeleteHolder(id)]
-        List[Panel] > gone
-        .Canvas.Panels{target} > gone
-        ** ^^gets taken out of the canvas into the list to be thrown away
+        [!ClosePanel(.Canvas.Panels{target}.Id)] }
     }
-}
+
 
 ** adds the open menu to the UI(on top of everything)
 on[AddMenu_ui] {
@@ -1290,10 +1296,14 @@ RoutePortY = 15.0
 
 **whether a panel sends outes out, or takes them in
 on[Sends](p.Panel) > tog {
-    p.Title("Hierarchy") > Return
+    p.Title("Hierarchy") or p.Title("Inspector") > Return
 }
 on[Takes](p.Panel) > tog {
-    p.Title("Editor") > Return
+    p.Title("Editor") or p.Title("Hierarchy") > Return
+}
+**which routes are allowed
+on[CanRoute](out.Panel, into.Panel) > tog {
+    (out.Title("Inspector") and into.Title("Hierarchy")) or (out.Title("Hierarchy") and into.Title("Editor")) > Return
 }
 
 ** where the panel with this Id is in the canvas's list 
@@ -1334,7 +1344,9 @@ on[Route](out.whl, into.whl) {
     [!PanelWithId(out)] > a
     [!PanelWithId(into)] > b
     if a(0) or b(0) { Return }
-    if not [!Sends(.Canvas.Panels{a})] or not [!Takes(.Canvas.Panels{b})] { Return }
+    if not [!CanRoute(.Canvas.Panels{a}, .Canvas.Panels{b})] {
+        Return 
+    }
     for each k in 1 to .Canvas.Routes.Count {
         .Canvas.Routes{k} > route
         if route.From(out) and route.To(into) { Return }
@@ -1592,4 +1604,291 @@ on[AddField_ui](x.dec, y.dec, w.dec, h.dec, textX.dec, textY.dec) {
         [!AddBox_ui(fromX, y + 3.0, upToX - fromX, h - 6.0, [!Fade(AccentColor, SelectSolid)])]
     }
     [!AddText_ui(.Edit.Words, textX, textY, TextColor)]
+}
+
+** the inspector
+
+** a Key's number being dragged
+.Scrub = Inspector.whl and Key.whl and Group.whl and Axis.whl and FromX.dec and Start.dec { }
+
+** an inspector's size when it comes with a Hierarchy anddd the room between them
+InspectorW = 300.0
+InspectorH = 300.0
+InspectorGap = 40.0
+
+**the room inside, the headers and tab rows heights, a rows label and field heights and the gaps
+InspectPad = 12.0
+HeaderH = 26.0
+TabRowH = 22.0
+LabelH = 16.0
+NumberH = 22.0
+RowGap = 10.0
+NumberGap = 6.0
+NumberCut = 3.0
+
+** the number's box color and the axes' colors
+NumberColor = dec{4} {{0.133, 0.133, 0.157, 1.0}} ** #222228
+XColor = dec{4} {{0.878, 0.376, 0.353, 1.0}} ** #e0605a
+YColor = dec{4} {{0.424, 0.753, 0.439, 1.0}} ** #6cc070
+ZColor = dec{4} {{0.353, 0.557, 0.878, 1.0}} ** #5a8ee0
+
+**  how much a number changes for each point the mouse moves
+MoveStep = 0.01
+TurnStep = 0.5
+FineStep = 0.1
+
+**adds a hierarchy at x, y with its inspector already on its left and routed into it 
+on[AddHierarchy](x.dec, y.dec) > whl {
+    [!AddPanelToCanvas(x, y, 260.0, 360.0, "Hierarchy")]
+    .Canvas.Made > hierarchy
+    [!AddPanelToCanvas(x - InspectorGap - InspectorW, y, InspectorW, InspectorH, "Inspector")]
+    [!Route(.Canvas.Made, hierarchy)]
+    hierarchy > Return
+}
+** closes a panel..
+on[ClosePanel](id.whl) {
+    [!PanelWithId(id)] > at
+    if at(0) { Return }
+    if .Canvas.Panels{at}.Title("Hierarchy") {
+        List[whl] > inspectors
+        for each k in 1 to .Canvas.Routes.Count {
+            if .Canvas.Routes{k}.To(id) { .Canvas.Routes{k}.From > inspectors }
+        }
+        for each k in 1 to inspectors.Count {
+            [!ClosePanel(inspectors{k})] 
+        }
+    }
+    [!Unroute(id)]
+    [!DeleteHolder(id)]
+     List[Panel] > gone
+    .Canvas.Panels{[!PanelWithId(id)]} > gone
+    **^^gets taken out of the canvas into the list to be thrown away
+    }
+
+** the key (or folder) an inspector shows
+on[InspectedItem](id.whl) > whl {
+    [!ItemAt(.World.Selected)] > at
+    if at(0) { 0 > Return }
+    .World.Items{at}.Holder > holder
+    for each k in 1 to .Canvas.Routes.Count {
+        if .Canvas.Routes{k}.From(id) and .Canvas.Routes{k}.To(holder) { .World.Selected > Return }
+    }
+    0 > Return
+}
+
+** a transform row's three numbers
+on[RowOf](item.Item, group.whl) > dec{3} {
+    if group(1) { item.Pos > Return }
+    if group(2) { item.Turn > Return }
+    item.Size > Return
+}
+on[AxisOf](v.dec{3}, axis.whl) > dec { 
+    if axis(1) { v.X > Return }
+    if axis(2) { v.Y > Return }
+    v.Z > Return
+}
+
+**sets one number of a Key's transform 
+on[SetNumber](id.whl, group.whl, axis.whl, n.dec) {
+    [!ItemAt(id)] > at
+    if at(0) { Return }
+    [!RowOf(.World.Items{at}, group)] > v
+    if axis(1) { dec{3} {{n, v.Y, v.Z}} > v }
+    if axis(2) { dec{3} {{v.X, n, v.Z}} > v }
+    if axis(3) { dec{3} {{v.X, v.Y, n}} > v }
+    if group(1) { v > .World.Items{at}.Pos }
+    if group(2) { v > .World.Items{at}.Turn }
+    if group(3) { v > .World.Items{at}.Size }
+}
+
+**puts a Key's transform back
+on[ResetTransform](id.whl) {
+    [!ItemAt(id)] > at
+    if at(0) { Return }
+    dec{3} {{0.0, 0.0, 0.0}} > .World.Items{at}.Pos
+    dec{3} {{0.0, 0.0, 0.0}} > .World.Items{at}.Turn
+    dec{3} {{1.0, 1.0, 1.0}} > .World.Items{at}.Size
+}
+
+** where things sit in the inspector 
+on[InspectTop](p.Panel) > dec {
+    p.Y + TitleHeight + BorderSize * 2.0 + InspectPad > Return
+}
+on[RowY](p.Panel, group.whl) > dec {
+    [!InspectTop(p)] + HeaderH + TabRowH + RowGap + dec {{group - 1}} * (LabelH + NumberH + RowGap) > Return
+}
+on[NumberBox](p.Panel, group.whl, axis.whl) > Panel {
+    (p.W - InspectPad * 2.0 - NumberGap * 2.0) / 3.0 > w
+    Panel { X{{p.X + InspectPad + dec {{axis - 1}} * (w + NumberGap)}} Y{{[!RowY(p, group)] + LabelH}} W{{w}} H{{NumberH}} } > Return
+}
+on[ResetBox](p.Panel) > Panel {
+    (p.W - InspectPad * 2.0 - NumberGap) / 2.0 > w
+    Panel { X{{p.X + p.W - InspectPad - w}} Y{{[!RowY(p, 4)]}} W{{w}} H{{NumberH}} } > Return
+}
+
+**whether a place is inside a box 
+on[Inside](x.dec, y.dec, box.Panel) > tog {
+    not x(<box.X) and not x(>box.X + box.W) and not y(<box.Y) and not y(>box.Y + box.H) > Return
+}
+
+** a press in an inspector's body
+on[PressInspector](p.Panel, mx.dec, my.dec, screenX.dec) {
+    [!InspectedItem(p.Id)] > id
+    if id(0) { Return }
+    .World.Items{[!ItemAt(id)]} > item
+    if item.Folder { Return }
+    if [!Inside(mx, my, [!ResetBox(p)])] {
+        [!ResetTransform(id)]
+        Return
+    }
+    for each group in 1 to 3 {
+        for each axis in 1 to 3 {
+            if [!Inside(mx, my, [!NumberBox(p, group, axis)])] {
+                p.Id > .Scrub.Inspector
+                id > .Scrub.Key
+                group > .Scrub.Group
+                axis > .Scrub.Axis
+                screenX > .Scrub.FromX
+                [!AxisOf([!RowOf(item, group)], axis)] > .Scrub.Start
+            }
+        }
+    }
+}
+
+** one frame of dragging a number.. changes by how far the mouse has moved across the window 
+on[DragScrub](screen.Pointer) {
+    MoveStep > step
+    if .Scrub.Group(2) { TurnStep > step }
+    if screen.Shift { step * FineStep > step }
+    if screen.Down { [!SetNumber(.Scrub.Key, .Scrub.Group, .Scrub.Axis, .Scrub.Start + (screen.X - .Scrub.FromX) * step)] }
+    [!ShowCursor(CursorEW)]
+    **stops when the button comes up
+    if screen.Released or not screen.Down { 0 > .Scrub.Key }
+}
+
+** a number as text, to 2 decimal places
+on[NumberText](n.dec) > text {
+    (n * 100.0).Round / 100.0 > r
+    if r(0.0) { 0.0 > r }
+    "{r}" > Return
+}
+
+** the names of what an item is under, from the top down
+on[PathOf](id.whl) > text {
+    "" > path
+    [!ItemAt(.World.Items{[!ItemAt(id)]}.Parent)] > at
+    while not at(0) {
+        if path.Count(0) {
+            .World.Items{at}.Name > path
+        } else {
+            "{.World.Items{at}.Name} > {path}" > path
+        }
+        [!ItemAt(.World.Items{at}.Parent)] > at
+    }
+    path > Return
+}
+
+** how many Keys are somewhere inside a folder
+on[KeysInside](id.whl) > whl {
+    0 > count
+    for each i in 1 to .World.Items.Count {
+        .World.Items{i} > item
+        if not item.Folder and [!IsUnder(item.Id, id)] { count + 1 > count }
+    }
+    count > Return
+}
+
+** adds a small tab
+on[AddSmallTab_ui](x.dec, y.dec, w.dec, title.text, open.tog) {
+    TitleTopColor > fill
+    BorderColor > edge
+    DimTextColor > words
+    if open {
+        PanelColor > fill
+        AccentColor > edge
+        TextColor > words
+    }
+    [!AddCutBox_ui(x, y, w, TabRowH, TabCut, fill)]
+    [!AddCutOutline_ui(x, y, w, TabRowH, TabCut, edge)]
+    if open { [!AddBox_ui(x + TabCut, y, w - TabCut * 2.0, AccentSize, AccentColor)] }
+    [!AddText_ui(title, x + w / 2.0 - [!TextWidth(title)] / 2.0, y + (TabRowH - [!LineHeight]) / 2.0, words)]
+}
+
+** adds one number's box
+on[AddNumber_ui](box.Panel, axis.whl, n.dec, held.tog) {
+    XColor > tick
+    "X" > letter
+    if axis(2) {
+        YColor > tick
+        "Y" > letter
+    }
+    if axis(3) {
+        ZColor > tick
+        "Z" > letter
+    }
+    BorderColor > edge
+    if held { AccentColor > edge }
+    [!AddCutBox_ui(box.X, box.Y, box.W, box.H, NumberCut, NumberColor)]
+    [!AddCutOutline_ui(box.X, box.Y, box.W, box.H, NumberCut, edge)]
+    [!AddBox_ui(box.X + BorderSize, box.Y + 4.0, AccentSize, box.H - 8.0, tick)]
+    box.Y + (box.H - [!LineHeight]) / 2.0 > textY
+    [!AddText_ui(letter, box.X + 9.0, textY, tick)]
+    [!NumberText(n)] > words
+    [!AddText_ui(words, box.X + box.W - 7.0 - [!TextWidth(words)], textY, TextColor)]
+}
+
+** adds a button
+on[AddButton_ui](box.Panel, title.text) {
+    [!AddCutBox_ui(box.X, box.Y, box.W, box.H, NumberCut, TitleTopColor)]
+    [!AddCutOutline_ui(box.X, box.Y, box.W, box.H, NumberCut, BorderColor)]
+    [!AddText_ui(title, box.X + box.W / 2.0 - [!TextWidth(title)] / 2.0, box.Y + (box.H - [!LineHeight]) / 2.0, TextColor)]
+}
+
+** adds what an inspector shows
+on[AddInspector_ui](p.Panel) {
+    [!InspectTop(p)] > top
+    p.X + InspectPad > left
+    [!InspectedItem(p.Id)] > id
+    if id(0) {
+        [!AddText_ui("Select a Key", left, top, DimTextColor)]
+        Return
+    }
+    .World.Items{[!ItemAt(id)]} > item
+    top + (HeaderH - [!LineHeight]) / 2.0 - 4.0 > nameY
+
+    ** a folder
+    if item.Folder {
+        [!AddFolderIcon_ui(left, nameY + [!LineHeight] / 2.0, DimTextColor)]
+        [!AddText_ui(item.Name, left + 18.0, nameY, TextColor)]
+        [!AddText_ui("{[!KeysInside(id)]} Keys inside", left, top + HeaderH, DimTextColor)]
+        Return
+    }
+
+    ** the header
+    [!AddPort_ui(left + 4.0, nameY + [!LineHeight] / 2.0, AccentColor)]
+    [!AddText_ui(item.Name, left + 16.0, nameY, TextColor)]
+    [!PathOf(id)] > path
+    [!AddText_ui(path, p.X + p.W - InspectPad - [!TextWidth(path)], nameY, DimTextColor)]
+
+    **the tabs
+    top + HeaderH > tabY
+    [!TextWidth("Transform")] + TabPad * 2.0 > tabW
+    [!AddSmallTab_ui(left, tabY, tabW, "Transform", true)]
+    [!AddSmallTab_ui(left + tabW + TabGap, tabY, TabRowH + 4.0, "+", false)]
+    [!AddBox_ui(left, tabY + TabRowH, p.W - InspectPad * 2.0, BorderSize, [!Fade(AccentColor, 0.5)])]
+
+    **transform 
+    List[text] > labels
+    "POSITION" > labels
+    "ROTATION" > labels
+    "SCALE" > labels
+    for each group in 1 to 3 {
+        [!AddText_ui(labels{group}, left, [!RowY(p, group)], DimTextColor)]
+        [!RowOf(item, group)] > v
+        for each axis in 1 to 3 {
+            .Scrub.Key(id) and .Scrub.Inspector(p.Id) and .Scrub.Group(group) and .Scrub.Axis(axis) > held
+            [!AddNumber_ui([!NumberBox(p, group, axis)], axis, [!AxisOf(v, axis)], held)]
+        }
+    }
+    [!AddButton_ui([!ResetBox(p)], "Reset")]
 }

@@ -236,6 +236,7 @@ and KeyEnd.whl and KeyDone.tog and KeyCancel.tog and KeyA.whl and Shift.tog and 
 
 ** the mouse pointer
 Pointer = X.dec and Y.dec and Down.tog and Pressed.tog and Released.tog and RightPressed.tog and MiddleDown.tog and WheelX.dec and WheelY.dec and Alt.tog and Double.tog
+and Shift.tog
 
 **what was typed this frame.. the letters, and how many times each editing key went down
 Typing = Words.text and Back.whl and Forward.whl and Left.whl and Right.whl and Start.whl and End.whl and Done.tog and Cancel.tog and Shift.tog and All.tog
@@ -663,7 +664,7 @@ on[RedrawWhileResizing](draw.Act[]) {
 on[ReadPointer] > Pointer {
     Pointer { X{{.Platform.MouseX}} Y{{.Platform.MouseY}} Down{{.Platform.MouseDown}} Pressed{{.Platform.MousePressed}} Released{{.Platform.MouseReleased}}
      RightPressed{{.Platform.MouseRightPressed}} MiddleDown{{.Platform.MouseMiddleDown}} WheelX{{.Platform.WheelX}} WheelY{{.Platform.WheelY}} Alt{{.Platform.Alt}}
-     Double{{.Platform.MouseDouble}} } > Return
+     Double{{.Platform.MouseDouble}} Shift{{.Platform.Shift}} } > Return
 }
 
 ** the window's size in points
