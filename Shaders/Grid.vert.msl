@@ -3,7 +3,46 @@
 
 using namespace metal;
 
-vertex void vmain()
+struct Transforms
 {
+    float4x4 screen;
+    float4x4 world;
+};
+
+struct vmain_out
+{
+    float _entryPointOutput_sky [[user(locn0)]];
+    float3 _entryPointOutput_place [[user(locn1)]];
+    float4 gl_Position [[position]];
+};
+
+struct vmain_in
+{
+    float3 input_position [[attribute(0)]];
+    float3 input_color [[attribute(1)]];
+};
+
+vertex vmain_out vmain(vmain_in in [[stage_in]], constant Transforms& _37 [[buffer(0)]])
+{
+    vmain_out out = {};
+    float3 _234;
+    if (in.input_color.x > 0.5)
+    {
+        _234 = (float4(in.input_position, 1.0) * _37.world).xyz;
+    }
+    else
+    {
+        _234 = in.input_position;
+    }
+    float4 _198 = float4(_234, 1.0) * _37.screen;
+    _198.z = (_198.z + _198.w) * 0.5;
+    if (in.input_color.x > 0.5)
+    {
+        _198.z = _198.w * 0.99989998340606689453125;
+    }
+    out.gl_Position = _198;
+    out._entryPointOutput_sky = in.input_color.x;
+    out._entryPointOutput_place = _234;
+    return out;
 }
 

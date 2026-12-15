@@ -33,10 +33,28 @@ List[Vertex] > cube
 [!AddSquare_cube(ltf, rtf, rtb, ltb, dec{3} {{1.0, 0.3, 1.0}}, dec{3} {{ 0.0, 1.0, 0.0}})]     ** top, pink
 [!AddSquare_cube(lbb, rbb, rbf, lbf, dec{3} {{0.3, 1.0, 1.0}}, dec{3} {{ 0.0, -1.0, 0.0}})]     ** bottom, cyan
 
-** the cube turned 45 degrees a second
+** an editors open space
+** one big square the grid is drawn on
+dec{3} {{1.0, 0.0, 0.0}} > sky
+dec{3} {{0.0, 0.0, 0.0}} > ground
+dec{3} {{0.0, 1.0, 0.0}} > upward
+List[Vertex] > space
+[!AddSquare_space(lbf, rbf, rtf, ltf, sky, upward)]
+[!AddSquare_space(rbb, lbb, ltb, rtb, sky, upward)]
+[!AddSquare_space(lbb, lbf, ltf, ltb, sky, upward)]
+[!AddSquare_space(rbf, rbb, rtb, rtf, sky, upward)]
+[!AddSquare_space(ltf, rtf, rtb, ltb, sky, upward)]
+[!AddSquare_space(lbb, rbb, rbf, lbf, sky, upward)]
+FloorSize = 200.0
+dec{3} {{0.0 - FloorSize, 0.0, FloorSize}} > floorLF
+dec{3} {{FloorSize, 0.0, FloorSize}} > floorRF
+dec{3} {{FloorSize, 0.0, 0.0 - FloorSize}} > floorRB
+dec{3} {{0.0 - FloorSize, 0.0, 0.0 - FloorSize}} > floorLB
+[!AddSquare_space(floorLF, floorRF, floorRB, floorLB, ground, upward)]
+
+** the model standing on the floor, until the Editor draws Keys
 on[Frame] {
-    Time.SinceStart * 45.0 > angle
-    Mat4.Place(dec{3} {{0.0, 0.0, 0.0}}, Rotation.From(25.0, angle, 0.0), dec{3} {{1.0, 1.0, 1.0}}) > world
+    Mat4.Place(dec{3} {{0.0, 0.5, 0.0}}, Rotation { }, dec{3} {{1.0, 1.0, 1.0}}) > world
     dec{3} {{0.0, 1.0, 3.0}} > eye
     Mat4.Camera(eye, dec{3} {{0.0, 0.0, 0.0}}) > camera
     
@@ -57,7 +75,7 @@ on[Frame] {
 }
 
 if [!StartPlatform("Klang Engine", 1280, 720)] {
-    if [!StartDrawing("Shaders/Triangle", SlotModel)] and [!StartFlat("Shaders/Flat")] {
+    if [!StartDrawing("Shaders/Triangle", SlotModel)] and [!StartDrawing("Shaders/Grid", SlotSpace)] and [!StartFlat("Shaders/Flat")] {
         ** the font
         [!LoadFont("Fonts/Inter.ttf", 16.0, [!PixelDensity])] > atlas else(why) {
             [!show("{why}, so there's no text")]
@@ -80,7 +98,7 @@ if [!StartPlatform("Klang Engine", 1280, 720)] {
             [!show("{why}, so here's the cube")]
             Mesh { Corners{{cube}} } > model
         }
-        if [!SendShape(model.Corners, SlotModel)] and [!SendPicture(model.Look, SlotModel)] {
+        if [!SendShape(model.Corners, SlotModel)] and [!SendShape(space, SlotSpace)] and [!SendPicture(model.Look, SlotModel)] {
             on { [!Frame] } > redraw
             [!RedrawWhileResizing(redraw)]
             while [!PollPlatform] {

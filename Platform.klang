@@ -765,6 +765,7 @@ on[DrawFrame](r.dec, g.dec, b.dec, world.Mat4, camera.Mat4, fov.dec, eye.dec{3},
             ViewportInfo { W{{dec {{.Platform.Width}}}} H{{dec {{.Platform.Height}}}} MaxDepth{{1.0}} } > wholePort
             CutRect { W{{whl {{.Platform.Width}}}} H{{whl {{.Platform.Height}}}} } > wholeCut
             not .Platform.Pipeline(0) and not .Platform.Shape(0) and not .Platform.Picture(0) > has3D
+            not .Platform.SpacePipeline(0) and not .Platform.Space(0) and not .Platform.Picture(0) > hasSpace
             not .Platform.FlatPipeline(0) and not .Platform.Flat(0) and not .Platform.Atlas(0) > hasUI
 
             0 > from
@@ -780,7 +781,7 @@ on[DrawFrame](r.dec, g.dec, b.dec, world.Mat4, camera.Mat4, fov.dec, eye.dec{3},
                 [!SDL_BeginGPURenderPass(cmd, target, whlU {{1}}, depth)] > pass
 
                 ** the view before this piece: its 3D, inside its box
-                if piece(>1) and has3D {
+                if piece(>1) {
                     views{piece - 1} > v
                     v.X * scale > boxLeft
                     v.Y * scale > boxTop
@@ -812,17 +813,38 @@ on[DrawFrame](r.dec, g.dec, b.dec, world.Mat4, camera.Mat4, fov.dec, eye.dec{3},
                         Mat4.FromRows(stretchX, 0.0, 0.0, moveX, 0.0, stretchY, 0.0, moveY, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0) > fix
                         [!SDL_SetGPUViewport(pass, port)]
                         [!SDL_SetGPUScissor(pass, cut)]
-                        fix * Mat4.Lens(fov, v.W / v.H, 0.1, 100.0) * camera * world > screen
-                        Matrix { Row1{{screen.Row1}} Row2{{screen.Row2}} Row3{{screen.Row3}} Row4{{screen.Row4}} } > toScreen
-                        Transforms { Screen{{toScreen}} World{{toWorld}} } > transforms
-                        [!SDL_BindGPUGraphicsPipeline(pass, .Platform.Pipeline)]
-                        [!SDL_PushGPUVertexUniformData(cmd, whlU {{0}}, transforms, whlU {{128}})]
-                        [!SDL_PushGPUFragmentUniformData(cmd, whlU {{0}}, lighting, whlU {{80}})]
-                        BufferBinding { Memory{{.Platform.Shape}} } > binding
-                        [!SDL_BindGPUVertexBuffers(pass, whlU {{0}}, binding, whlU {{1}})]
+                                                ** what the camera sees
+                        fix * Mat4.Lens(fov, v.W / v.H, 0.1, 100.0) * camera > seen
                         SamplerBinding { Texture{{.Platform.Picture}} Sampler{{.Platform.Sampler}} } > look
-                        [!SDL_BindGPUFragmentSamplers(pass, whlU {{0}}, look, whlU {{1}})]
-                        [!SDL_DrawGPUPrimitives(pass, whlU {{.Platform.ShapeCorners}}, whlU {{1}}, whlU {{0}}, whlU {{0}})]
+
+                        ** the open space 
+                        if hasSpace {
+                            Mat4.Place(eye, Rotation { }, dec{3} {{1.0, 1.0, 1.0}}) > atEye
+                            Matrix { Row1{{seen.Row1}} Row2{{seen.Row2}} Row3{{seen.Row3}} Row4{{seen.Row4}} } > toSeen
+                            Matrix { Row1{{atEye.Row1}} Row2{{atEye.Row2}} Row3{{atEye.Row3}} Row4{{atEye.Row4}} } > toEye
+                            Transforms { Screen{{toSeen}} World{{toEye}} } > spaceTransforms
+                            [!SDL_BindGPUGraphicsPipeline(pass, .Platform.SpacePipeline)]
+                            [!SDL_PushGPUVertexUniformData(cmd, whlU {{0}}, spaceTransforms, whlU {{128}})]
+                            [!SDL_PushGPUFragmentUniformData(cmd, whlU {{0}}, lighting, whlU {{80}})]
+                            BufferBinding { Memory{{.Platform.Space}} } > spaceBinding
+                            [!SDL_BindGPUVertexBuffers(pass, whlU {{0}}, spaceBinding, whlU {{1}})]
+                            [!SDL_BindGPUFragmentSamplers(pass, whlU {{0}}, look, whlU {{1}})]
+                            [!SDL_DrawGPUPrimitives(pass, whlU {{.Platform.SpaceCorners}}, whlU {{1}}, whlU {{0}}, whlU {{0}})]
+                        }
+
+                        ** then the model
+                        if has3D {
+                            seen * world > screen
+                            Matrix { Row1{{screen.Row1}} Row2{{screen.Row2}} Row3{{screen.Row3}} Row4{{screen.Row4}} } > toScreen
+                            Transforms { Screen{{toScreen}} World{{toWorld}} } > transforms
+                            [!SDL_BindGPUGraphicsPipeline(pass, .Platform.Pipeline)]
+                            [!SDL_PushGPUVertexUniformData(cmd, whlU {{0}}, transforms, whlU {{128}})]
+                            [!SDL_PushGPUFragmentUniformData(cmd, whlU {{0}}, lighting, whlU {{80}})]
+                            BufferBinding { Memory{{.Platform.Shape}} } > binding
+                            [!SDL_BindGPUVertexBuffers(pass, whlU {{0}}, binding, whlU {{1}})]
+                            [!SDL_BindGPUFragmentSamplers(pass, whlU {{0}}, look, whlU {{1}})]
+                            [!SDL_DrawGPUPrimitives(pass, whlU {{.Platform.ShapeCorners}}, whlU {{1}}, whlU {{0}}, whlU {{0}})]
+                        }
                         [!SDL_SetGPUViewport(pass, wholePort)]
                         [!SDL_SetGPUScissor(pass, wholeCut)]
                     }

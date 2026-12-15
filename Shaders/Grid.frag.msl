@@ -3,7 +3,72 @@
 
 using namespace metal;
 
-fragment void fmain()
+struct Lighting
 {
+    float4 sunDir;
+    float4 sunColor;
+    float4 ambient;
+    float4 eye;
+    float4 look;
+};
+
+struct fmain_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+struct fmain_in
+{
+    float input_sky [[user(locn0)]];
+    float3 input_place [[user(locn1)]];
+};
+
+fragment fmain_out fmain(fmain_in in [[stage_in]], constant Lighting& _128 [[buffer(0)]])
+{
+    fmain_out out = {};
+    float4 _535;
+    do
+    {
+        float3 _292 = fast::normalize(in.input_place - _128.eye.xyz);
+        float3 _534;
+        do
+        {
+            if (_292.y > 0.0)
+            {
+                _534 = mix(float3(0.23999999463558197021484375, 0.23999999463558197021484375, 0.2899999916553497314453125), float3(0.119999997317790985107421875, 0.119999997317790985107421875, 0.1500000059604644775390625), float3(powr(_292.y, 0.5)));
+                break;
+            }
+            _534 = mix(float3(0.23999999463558197021484375, 0.23999999463558197021484375, 0.2899999916553497314453125), float3(0.1500000059604644775390625, 0.1500000059604644775390625, 0.17000000178813934326171875), float3(fast::clamp(_292.y * (-8.0), 0.0, 1.0)));
+            break;
+        } while(false);
+        float2 _432 = fwidth(in.input_place.xz);
+        float2 _421 = _432;
+        float2 _422 = abs(fract(in.input_place.xz - float2(0.5)) - float2(0.5)) / _432;
+        float2 _470 = in.input_place.xz * float2(0.100000001490116119384765625);
+        float2 _472 = fwidth(_470);
+        float2 _461 = _472;
+        float2 _462 = abs(fract(_470 - float2(0.5)) - float2(0.5)) / _472;
+        float _505 = fwidth(in.input_place.z);
+        float _515 = fwidth(in.input_place.x);
+        if (in.input_sky > 0.5)
+        {
+            _535 = float4(_534, 1.0);
+            break;
+        }
+        float _349 = 1.0 - smoothstep(50.0, 90.0, distance(in.input_place, _128.eye.xyz));
+        float _352 = (((1.0 - fast::min(fast::min(_422.x, _422.y), 1.0)) * fast::clamp((0.300000011920928955078125 - fast::max(_421.x, _421.y)) * 5.0, 0.0, 1.0)) * 0.60000002384185791015625) * _349;
+        float _355 = ((1.0 - fast::min(fast::min(_462.x, _462.y), 1.0)) * fast::clamp((0.300000011920928955078125 - fast::max(_461.x, _461.y)) * 5.0, 0.0, 1.0)) * _349;
+        float _358 = (1.0 - fast::min(abs(in.input_place.z) / (_505 * 1.5), 1.0)) * _349;
+        float _361 = (1.0 - fast::min(abs(in.input_place.x) / (_515 * 1.5), 1.0)) * _349;
+        if (fast::max(fast::max(_352, _355), fast::max(_358, _361)) < 0.00999999977648258209228515625)
+        {
+            discard_fragment();
+        }
+        float3 _387 = mix(mix(mix(mix(_534, float3(0.2800000011920928955078125, 0.2800000011920928955078125, 0.319999992847442626953125), float3(_352)), float3(0.37999999523162841796875, 0.37999999523162841796875, 0.439999997615814208984375), float3(_355)), float3(0.8780000209808349609375, 0.375999987125396728515625, 0.352999985218048095703125), float3(_358)), float3(0.352999985218048095703125, 0.556999981403350830078125, 0.8780000209808349609375), float3(_361));
+        _535 = float4(_387, 1.0);
+        break;
+    } while(false);
+    out._entryPointOutput = _535;
+    return out;
 }
 
