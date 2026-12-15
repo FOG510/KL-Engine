@@ -57,7 +57,7 @@ on[Frame] {
 }
 
 if [!StartPlatform("Klang Engine", 1280, 720)] {
-    if [!StartDrawing("Shaders/Triangle")] and [!StartFlat("Shaders/Flat")] {
+    if [!StartDrawing("Shaders/Triangle", SlotModel)] and [!StartFlat("Shaders/Flat")] {
         ** the font
         [!LoadFont("Fonts/Inter.ttf", 16.0, [!PixelDensity])] > atlas else(why) {
             [!show("{why}, so there's no text")]
@@ -80,7 +80,7 @@ if [!StartPlatform("Klang Engine", 1280, 720)] {
             [!show("{why}, so here's the cube")]
             Mesh { Corners{{cube}} } > model
         }
-        if [!SendShape(model.Corners)] and [!SendPicture(model.Look, SlotModel)] {
+        if [!SendShape(model.Corners, SlotModel)] and [!SendPicture(model.Look, SlotModel)] {
             on { [!Frame] } > redraw
             [!RedrawWhileResizing(redraw)]
             while [!PollPlatform] {

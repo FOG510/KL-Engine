@@ -132,6 +132,8 @@ FilterLinear = 1
 SlotModel = 1
 SlotAtlas = 2
 SlotBackdrop = 3
+**which shape SendShape replaces, and which pipeline StartDrawing makes
+SlotSpace = 4
 FourFloats = 12
 BlendOne = 2
 BlendSourceAlpha = 7
@@ -232,7 +234,8 @@ and Flat.Raw[byt] and FlatTransfer.Raw[byt] and FlatRoom.whl and Atlas.Raw[byt] 
 and MouseReleased.tog and MouseRightPressed.tog and CursorArrowShape.Raw[byt] and CursorNWSEShape.Raw[byt] and CursorNESWShape.Raw[byt] and CursorEWShape.Raw[byt] and CursorNSShape.Raw[byt] and Cursor.whl
 and PointsW.whl and PointsH.whl and MouseMiddleDown.tog and WheelX.dec and WheelY.dec and Alt.tog and Backdrop.Raw[byt]
 and MouseDouble.tog and TextOn.tog and Typed.text and KeyBack.whl and KeyForward.whl and KeyLeft.whl and KeyRight.whl and KeyStart.whl 
-and KeyEnd.whl and KeyDone.tog and KeyCancel.tog and KeyA.whl and Shift.tog and KeyAll.tog [[private]] { } 
+and KeyEnd.whl and KeyDone.tog and KeyCancel.tog and KeyA.whl and Shift.tog and KeyAll.tog
+and SpacePipeline.Raw[byt] and Space.Raw[byt] and SpaceCorners.whl [[private]] { } 
 
 ** the mouse pointer
 Pointer = X.dec and Y.dec and Down.tog and Pressed.tog and Released.tog and RightPressed.tog and MiddleDown.tog and WheelX.dec and WheelY.dec and Alt.tog and Double.tog
@@ -368,7 +371,7 @@ on[PollPlatform] > tog {
 
         ** reads a shader's two halves (made by shaders.sh from Shaders/Name.hlsl) and makes the pipeline: how the GPU
     ** draws the 3D
-    on[StartDrawing](shader.text) > tog {
+    on[StartDrawing](shader.text, slot.whl) > tog {
         [!read_File("{shader}.vert.msl")] > vsrc else(why) {
             [!show("Can't read {shader}.vert.msl (run shaders.sh?): {why}")]
             false > Return
@@ -420,19 +423,27 @@ on[PollPlatform] > tog {
                 Depth{{DepthStencil { Compare{{CompareLess}} DepthTest{{true}} DepthWrite{{true}} }}}
                 Targets{{TargetInfo { Colors{{colorBytes}} ColorCount{{whlU {{1}}}} DepthFormat{{DepthFormat16}}HasDepth{{true}} }}}
             } > info
-            [!SDL_CreateGPUGraphicsPipeline(.Platform.Device, info)] > .Platform.Pipeline
+            [!SDL_CreateGPUGraphicsPipeline(.Platform.Device, info)] > pipeline
             [!free(colorBytes)]
             [!free(layoutBytes)]
             [!free(partBytes)]
             [!SDL_ReleaseGPUShader(.Platform.Device, vshader)]
             [!SDL_ReleaseGPUShader(.Platform.Device, fshader)]
-            if .Platform.Pipeline(0) {
+            if pipeline(0) {
                 [!show("No pipeline: {[!SDL_GetError]}")]
                 false > Return
             }
+            **which pipeline it is 
+            if slot(SlotSpace) {
+                pipeline > .Platform.SpacePipeline
+            } else {
+                pipeline > .Platform.Pipeline
+            }
             ** the sampler: pictures blended smoothly between pixels, and repeated past their edges
-            SamplerInfo { MinFilter{{FilterLinear}} MagFilter{{FilterLinear}} } > samplerInfo
-            [!SDL_CreateGPUSampler(.Platform.Device, samplerInfo)] > .Platform.Sampler
+            if .Platform.Sampler(0) {
+                SamplerInfo { MinFilter{{FilterLinear}} MagFilter{{FilterLinear}} } > samplerInfo
+                [!SDL_CreateGPUSampler(.Platform.Device, samplerInfo)] > .Platform.Sampler
+            }
             if .Platform.Sampler(0) {
                 [!show("No Sampler: {[!SDL_GetError]}")]
                 false > Return
@@ -546,7 +557,7 @@ on[SendFlat](ui.List[FlatCorner]) {
     
 
 ** sends a shapes corners to the graphics card, every 3 corners one triangle 
-on[SendShape](corners.List[Vertex]) > tog {
+on[SendShape](corners.List[Vertex], slot.whl) > tog {
     corners.Count * 44 > bytes
     [[trust]] {
         ** a buffer on the GC, big enough for every corner
@@ -577,12 +588,17 @@ on[SendShape](corners.List[Vertex]) > tog {
         [!SDL_SubmitGPUCommandBuffer(cmd)] > sent
         [!SDL_ReleaseGPUTransferBuffer(.Platform.Device, transfer)]
 
-        ** the new shape replaces the one before 
-        if not .Platform.Shape(0) { [!SDL_ReleaseGPUBuffer(.Platform.Device, .Platform.Shape)] }
-        buffer > .Platform.Shape
-
+               ** the new shape replaces the one before 
+        if slot(SlotSpace) {
+            if not .Platform.Space(0) { [!SDL_ReleaseGPUBuffer(.Platform.Device, .Platform.Space)] }
+            buffer > .Platform.Space
+            corners.Count > .Platform.SpaceCorners
+        } else {
+            if not .Platform.Shape(0) { [!SDL_ReleaseGPUBuffer(.Platform.Device, .Platform.Shape)] }
+            buffer > .Platform.Shape
+            corners.Count > .Platform.ShapeCorners
+        }
     }
-    corners.Count > .Platform.ShapeCorners
     true > Return
 }
 
@@ -846,11 +862,16 @@ on[DrawFrame](r.dec, g.dec, b.dec, world.Mat4, camera.Mat4, fov.dec, eye.dec{3},
             if not .Platform.Picture(0) { [!SDL_ReleaseGPUTexture(.Platform.Device, .Platform.Picture)] }
             if not .Platform.Sampler(0) { [!SDL_ReleaseGPUSampler(.Platform.Device, .Platform.Sampler)] }
             if not .Platform.Shape(0) { [!SDL_ReleaseGPUBuffer(.Platform.Device, .Platform.Shape)] }
+            if not .Platform.Space(0) { [!SDL_ReleaseGPUBuffer(.Platform.Device, .Platform.Space)]
+            }
         if not .Platform.Pipeline(0) {
             [!SDL_ReleaseGPUGraphicsPipeline(.Platform.Device, .Platform.Pipeline)]
         }
         if not .Platform.FlatPipeline(0) {
             [!SDL_ReleaseGPUGraphicsPipeline(.Platform.Device, .Platform.FlatPipeline)]
+        }
+        if not .Platform.SpacePipeline(0) {
+            [!SDL_ReleaseGPUGraphicsPipeline(.Platform.Device, .Platform.SpacePipeline)]
         }
         if not .Platform.Flat(0) {
             [!SDL_ReleaseGPUBuffer(.Platform.Device, .Platform.Flat)]
