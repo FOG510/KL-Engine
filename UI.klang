@@ -243,7 +243,7 @@ on[UpdateCanvas](screen.Pointer, size.dec{2}) {
             Return
         }
         if screen.Pressed or screen.RightPressed { EditDone > state }
-        if state(EditDone) { [!RenameItem(.Edit.Target, .Edit.Words)] }
+        if state(EditDone) { [!FinishEdit] }
         if not state(EditTyping) { [!StopEdit] }
     }
 
@@ -320,7 +320,7 @@ on[UpdateCanvas](screen.Pointer, size.dec{2}) {
             }
             ** and in the inspector's body to its numbers
             if not .Canvas.Held and p.Title("Inspector") {
-                [!PressInspector(p, mouse.X, mouse.Y, screen.X)] 
+                [!PressInspector(p, mouse.X, mouse.Y, screen.X, mouse.Double)] 
             }
         }
     }
@@ -1276,7 +1276,7 @@ on[AddTree_ui](p.Panel) {
         }
         x + 30.0 > textX
         y + (RowH - [!LineHeight]) / 2.0 > textY
-        if .Edit.Open and r.Id(.Edit.Target) {
+        if .Edit.Open and .Edit.For(EditName) and r.Id(.Edit.Target) {
             ** being renamed.. a field with the typed words and the caret
             [!AddField_ui(textX - FieldPad, y + 2.0, p.X + p.W - BorderSize - FieldPad - textX, RowH - 4.0, textX, textY)]
         } else {
@@ -1426,12 +1426,17 @@ on[AddHaze_ui](size.dec{2}) {
 ** typing.. one line of words being edited
 ** words being typed
 .Edit = Open.tog and Words.text and Caret.whl and Anchor.whl and Target.whl and Before.text and Dragging.tog
-and FieldX.dec and FieldY.dec and FieldW.dec and FieldH.dec and TextX.dec { }
+and FieldX.dec and FieldY.dec and FieldW.dec and FieldH.dec and TextX.dec
+and For.whl and Inspector.whl and Group.whl and Axis.whl { }
 
 ** what a frame of typing ended with
 EditTyping = 0
 EditDone = 1
 EditCancel = 2
+
+**what the words are for.. a key's (or folder's) name, or one of an inspector's numbers
+EditName = 1
+EditNumber = 2
 
 ** how far a field's box reaches past its words, how wide the caret is, and how strong the selection's color is
 FieldPad = 4.0
@@ -1446,6 +1451,7 @@ on[StartEdit](words.text, target.whl) {
     words.Count > .Edit.Caret
     0 > .Edit.Anchor
     target > .Edit.Target
+    EditName > .Edit.For
     false > .Edit.Dragging
     [!StartTyping]
 }
@@ -1605,7 +1611,8 @@ on[AddField_ui](x.dec, y.dec, w.dec, h.dec, textX.dec, textY.dec) {
 ** the inspector
 
 ** a Key's number being dragged
-.Scrub = Inspector.whl and Key.whl and Group.whl and Axis.whl and FromX.dec and Start.dec { }
+.Scrub = Inspector.whl and Key.whl and Group.whl and Axis.whl and FromX.dec and Start.dec
+and LastInspector.whl and LastGroup.whl and LastAxis.whl { }
 
 ** an inspector's size when it comes with a Hierarchy anddd the room between them
 InspectorW = 300.0
@@ -1630,6 +1637,9 @@ ZColor = dec{4} {{0.353, 0.557, 0.878, 1.0}} ** #5a8ee0
 
 **  how much a number changes for each point the mouse moves
 MoveStep = 0.01
+** how far in a number's words start when its being typed in
+NumberTextIn = 22.0
+
 TurnStep = 0.5
 FineStep = 0.1
 
@@ -1728,7 +1738,7 @@ on[Inside](x.dec, y.dec, box.Panel) > tog {
 }
 
 ** a press in an inspector's body
-on[PressInspector](p.Panel, mx.dec, my.dec, screenX.dec) {
+on[PressInspector](p.Panel, mx.dec, my.dec, screenX.dec, double.tog) {
     [!InspectedItem(p.Id)] > id
     if id(0) { Return }
     .World.Items{[!ItemAt(id)]} > item
@@ -1740,12 +1750,21 @@ on[PressInspector](p.Panel, mx.dec, my.dec, screenX.dec) {
     for each group in 1 to 3 {
         for each axis in 1 to 3 {
             if [!Inside(mx, my, [!NumberBox(p, group, axis)])] {
-                p.Id > .Scrub.Inspector
-                id > .Scrub.Key
-                group > .Scrub.Group
-                axis > .Scrub.Axis
-                screenX > .Scrub.FromX
-                [!AxisOf([!RowOf(item, group)], axis)] > .Scrub.Start
+                ** a double click on the same number as the last press types it.. otherwise a press drags it
+                .Scrub.LastInspector(p.Id) and .Scrub.LastGroup(group) and .Scrub.LastAxis(axis) > same
+                if double and same {
+                    [!StartNumberEdit(p.Id, id, group, axis, [!AxisOf([!RowOf(item, group)], axis)])]
+                } else {
+                    p.Id > .Scrub.Inspector
+                    id > .Scrub.Key
+                    group > .Scrub.Group
+                    axis > .Scrub.Axis
+                    screenX > .Scrub.FromX
+                    [!AxisOf([!RowOf(item, group)], axis)] > .Scrub.Start
+                }
+                p.Id > .Scrub.LastInspector
+                group > .Scrub.LastGroup
+                axis > .Scrub.LastAxis
             }
         }
     }
@@ -1811,7 +1830,7 @@ on[AddSmallTab_ui](x.dec, y.dec, w.dec, title.text, open.tog) {
 }
 
 ** adds one number's box
-on[AddNumber_ui](box.Panel, axis.whl, n.dec, held.tog) {
+on[AddNumber_ui](box.Panel, axis.whl, n.dec, held.tog, typing.tog) {
     XColor > tick
     "X" > letter
     if axis(2) {
@@ -1829,6 +1848,11 @@ on[AddNumber_ui](box.Panel, axis.whl, n.dec, held.tog) {
     [!AddBox_ui(box.X + BorderSize, box.Y + 4.0, AccentSize, box.H - 8.0, tick)]
     box.Y + (box.H - [!LineHeight]) / 2.0 > textY
     [!AddText_ui(letter, box.X + 9.0, textY, tick)]
+    ** being typed in
+    if typing {
+        [!AddField_ui(box.X + NumberTextIn - FieldPad, box.Y + 2.0, box.W - NumberTextIn + FieldPad - 2.0, box.H - 4.0, box.X + NumberTextIn, textY)]
+        Return
+    }
     [!NumberText(n)] > words
     [!AddText_ui(words, box.X + box.W - 7.0 - [!TextWidth(words)], textY, TextColor)]
 }
@@ -1883,8 +1907,28 @@ on[AddInspector_ui](p.Panel) {
         [!RowOf(item, group)] > v
         for each axis in 1 to 3 {
             .Scrub.Key(id) and .Scrub.Inspector(p.Id) and .Scrub.Group(group) and .Scrub.Axis(axis) > held
-            [!AddNumber_ui([!NumberBox(p, group, axis)], axis, [!AxisOf(v, axis)], held)]
+            .Edit.Open and .Edit.For(EditNumber) and .Edit.Inspector(p.Id) and .Edit.Target(id) and .Edit.Group(group) and .Edit.Axis(axis) > typing
+            [!AddNumber_ui([!NumberBox(p, group, axis)], axis, [!AxisOf(v, axis)], held, typing)]
         }
     }
     [!AddButton_ui([!ResetBox(p)], "Reset")]
+}
+** starts typing one of an Inspector's numbers
+on[StartNumberEdit](inspector.whl, id.whl, group.whl, axis.whl, n.dec) {
+    [!StartEdit([!NumberText(n)], id)]
+    EditNumber > .Edit.For
+    inspector > .Edit.Inspector
+    group > .Edit.Group
+    axis > .Edit.Axis
+}
+** what finished words do
+on[FinishEdit] {
+    if .Edit.For(EditName) { [!RenameItem(.Edit.Target, .Edit.Words)] }
+    if .Edit.For(EditNumber) {
+        .Edit.Words > words
+        dec.From(words) > n else(why) {
+            Return
+        }
+        [!SetNumber(.Edit.Target, .Edit.Group, .Edit.Axis, n)]
+    }
 }
