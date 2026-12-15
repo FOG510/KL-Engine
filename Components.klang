@@ -1,0 +1,100 @@
+**Every kind of component a Key can have
+Use.Keys
+
+** what a field holds
+FieldNumbers = 1
+FieldChoice = 2
+
+**one setting of a component (name, what it holds)
+Field = Name.text and Holds.whl and Step.dec and Default.dec{3} and Choices.List[text]
+
+**a kind of component
+PartKind = Name.text and Category.text and Fields.List[Field] 
+
+**every kind of component
+.Catalog = Kinds.List[PartKind] and Categories.List[text] { }
+
+**adds a kind of component
+on[AddKind](name.text, category.text) {
+    PartKind { Name{{name}} Category{{category}} } > .Catalog.Kinds
+    false > known
+    for each c in 1 to .Catalog.Categories.Count {
+        if .Catalog.Categories{c}(category) { true > known }
+    }
+    if not known { category > .Catalog.Categories }
+}
+
+**adds a setting to the kind added last
+on[AddField](name.text, holds.whl, step.dec, default.dec{3}, choices.text) {
+    Field { Name{{name}} Holds{{holds}} Step{{step}} Default{{default}} } > field
+    if holds(FieldChoice) { [!split_choices(",")] > field.Choices }
+    field > .Catalog.Kinds{.Catalog.Kinds.Count}.Fields
+}
+**makes the catalog, once
+on[MakeCatalog] {
+    if not .Catalog.Kinds.Count(0) { Return }
+    dec{3} {{0.0, 0.0, 0.0}} > first
+    dec{3} {{1.0, 1.0, 1.0}} > ones
+
+    [!AddKind("Shape", "Rendering")]
+    [!AddField("Shape", FieldChoice, 0.0, first, "Cube,Sphere,Plane,Cylinder,Capsule,Cone")]
+    [!AddField("Size", FieldNumbers, 0.01, ones, "")]
+}
+
+** where a kind is in the catalog by its name, 0 if there's none
+on[KindAt](name.text) > whl {
+    0 > found
+    for each k in 1 to .Catalog.Kinds.Count {
+        if .Catalog.Kinds{k}.Name(name) { k > found }
+    }
+    found > Return
+}
+
+** how many kinds a category has
+on[CountIn](category.text) > whl {
+    0 > count
+    for each k in 1 to .Catalog.Kinds.Count {
+        if .Catalog.Kinds{k}.Category(category) { count + 1 > count }
+    }
+    count > Return
+}
+
+**where Key id's component of this kind is among its components
+on[PartAt](id.whl, name.text) > whl {
+    [!ItemAt(id)] > at
+    0 > found
+    if at(0) { 0 > Return }
+    for each n in 1 to .World.Items{at}.Comps.Count {
+        if .World.Items{at}.Comps{n}.Kind(name) { n > found }
+    }
+    found > Return
+}
+
+** adds a component of kind k to Key id, with its defaults
+on[AddPart](id.whl, k.whl) > whl {
+    [!ItemAt(id)] > at
+    if at(0) { 0 > Return }
+    .Catalog.Kinds{k} > kind
+    [!PartAt(id, kind.Name)] > already
+    if not already(0) { already > Return }
+    Comp { Kind{{kind.Name}} } > part
+    for each f in 1 to kind.Fields.Count { kind.Fields{f}.Default > part.Values }
+    part > .World.Items{at}.Comps
+    .World.Items{at}.Comps.Count > Return
+}
+
+**takes Key id's nth component away
+on[RemovePart](id.whl, n.whl) {
+    [!ItemAt(id)] > at
+    if at(0) { Return }
+    List[Comp] > gone
+    .World.Items{at}.Comps{n} > gone
+}
+
+**puts Key id's nth component back to it's defaults
+on[ResetPart](id.whl, n.whl) {
+    [!ItemAt(id)] > at
+    if at(0) { Return }
+    .Catalog.Kinds{[!KindAt(.World.Items{at}.Comps{n}.Kind)]} > kind
+    for each f in 1 to kind.Fields.Count { kind.Fields{f}.Default > .World.Items{at}.Comps{n}.Values{f} }
+}

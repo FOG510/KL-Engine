@@ -2,6 +2,7 @@
 Use.Platform
 Use.Font
 Use.Keys
+Use.Components
 
 **all colors (rounded and converted from HEX) 
 WindowColor = dec{4} {{0.110, 0.110, 0.122, 1.0}} ** #1c1c1f
@@ -222,9 +223,15 @@ on[KeepInside](i.whl, low.dec{2}, area.dec{2}) {
 **title bar or its edges, moves or resizes it while the button is down.. and every panel stays inside it 
 on[UpdateCanvas](screen.Pointer, size.dec{2}) {
     if .Canvas.Zoom(0.0) { 1.0 > .Canvas.Zoom }
+    [!MakeCatalog]
     ** an open menu takes every click until it closes
     if .Menu.Open {
         [!UpdateMenu(screen, size)]
+        Return
+    }
+    **component list takes every click until it closes too
+    if .Adder.Open { 
+        [!UpdateAdder(screen, size)]
         Return
     }
     ** a name being typed takes the keys; a click anywhere keeps name then goes on 
@@ -320,7 +327,7 @@ on[UpdateCanvas](screen.Pointer, size.dec{2}) {
             }
             ** and in the inspector's body to its numbers
             if not .Canvas.Held and p.Title("Inspector") {
-                [!PressInspector(p, mouse.X, mouse.Y, screen.X, mouse.Double)] 
+                [!PressInspector(p, mouse.X, mouse.Y, screen.X, mouse.Double, size)] 
             }
         }
     }
@@ -445,6 +452,7 @@ on[MenuHeight] > dec {
 ** opens the menu for what's under the mouse
 on[OpenMenuAt](screen.Pointer, size.dec{2}) {
     List[text] > items
+    false > .Inspect.Picking
     0 > target
     if [!InScenes(screen.Y, size)] {
         [!SceneAt(screen.X, screen.Y)] > target
@@ -475,6 +483,20 @@ on[OpenMenuAt](screen.Pointer, size.dec{2}) {
                     "Delete" > items
                 }
             }    
+            ** an Inspector's tab
+            if .Canvas.Panels{target}.Title("Inspector") {
+                [!InspectedItem(.Canvas.Panels{target}.Id)] > key
+                if not key(0) {
+                    .World.Items{[!ItemAt(key)]} > item
+                    [!InspectorTabAt(.Canvas.Panels{target}, item, mouse.X, mouse.Y)] > t
+                    if not item.Folder and not t(0) and t(<item.Comps.Count + 2) {
+                        key > .Inspect.MenuKey
+                        t - 1 > .Inspect.MenuPart
+                        "Reset Component" > items
+                        if not t(1) { "Remove Component" > items }
+                    }
+                }
+            }
             if [!Sends(.Canvas.Panels{target})] or [!Takes(.Canvas.Panels{target})] { "Unroute" > items }
             "Close Panel" > items
         }
@@ -516,6 +538,8 @@ on[UpdateMenu](mouse.Pointer, size.dec{2}) {
     if mouse.Pressed {
         false > .Menu.Open
         if not .Menu.Hover(0) { [!DoMenu(.Menu.Items{.Menu.Hover}, .Menu.Target, .Menu.X, .Menu.Y)] }
+        ** a choice's menu closed with a pick
+        false > .Inspect.Picking
     }
     if mouse.RightPressed and .Menu.Hover(0) {
         [!OpenMenuAt(mouse, size)]
@@ -524,6 +548,17 @@ on[UpdateMenu](mouse.Pointer, size.dec{2}) {
 
 ** does a menu choice: target is the panel it was opened on
 on[DoMenu](choice.text, target.whl, x.dec, y.dec) {
+    ** a choices menu
+    if .Inspect.Picking {
+        false > .Inspect.Picking
+        [!PickChoice(choice)]
+        Return
+    }
+    if choice("Reset Component") {
+        if .Inspect.MenuPart(0) { [!ResetTransform(.Inspect.MenuKey)] } else {
+             [!ResetPart(.Inspect.MenuKey, .Inspect.MenuPart)] }
+    }
+    if choice("Remove Component") { [!RemovePart(.Inspect.MenuKey, .Inspect.MenuPart)] }
     if choice("Add Editor") { [!AddPanelToCanvas(x / .Canvas.Zoom + .Canvas.PanX, y / .Canvas.Zoom + .Canvas.PanY, 480.0, 320.0, "Editor")] }
     if choice("Add Hierarchy") { [!AddHierarchy(x / .Canvas.Zoom + .Canvas.PanX, y / .Canvas.Zoom + .Canvas.PanY)] > added }
     if choice("Add Inspector") { [!AddPanelToCanvas(x / .Canvas.Zoom + .Canvas.PanX, y / .Canvas.Zoom + .Canvas.PanY, InspectorW, InspectorH, "Inspector")] }
@@ -547,6 +582,7 @@ on[DoMenu](choice.text, target.whl, x.dec, y.dec) {
 
 ** adds the open menu to the UI(on top of everything)
 on[AddMenu_ui] {
+    [!AddAdder_ui]
     if not .Menu.Open { Return }
     [!MenuHeight] > h
     [!AddCutBox_ui(.Menu.X, .Menu.Y, .Menu.W, h, MenuCut, BorderColor)]
@@ -1427,7 +1463,7 @@ on[AddHaze_ui](size.dec{2}) {
 ** words being typed
 .Edit = Open.tog and Words.text and Caret.whl and Anchor.whl and Target.whl and Before.text and Dragging.tog
 and FieldX.dec and FieldY.dec and FieldW.dec and FieldH.dec and TextX.dec
-and For.whl and Inspector.whl and Group.whl and Axis.whl { }
+and For.whl and Inspector.whl and Part.whl and Group.whl and Axis.whl { }
 
 ** what a frame of typing ended with
 EditTyping = 0
@@ -1611,8 +1647,13 @@ on[AddField_ui](x.dec, y.dec, w.dec, h.dec, textX.dec, textY.dec) {
 ** the inspector
 
 ** a Key's number being dragged
-.Scrub = Inspector.whl and Key.whl and Group.whl and Axis.whl and FromX.dec and Start.dec
-and LastInspector.whl and LastGroup.whl and LastAxis.whl { }
+.Scrub = Inspector.whl and Key.whl and Part.whl and Group.whl and Axis.whl and Step.dec and FromX.dec and Start.dec
+and LastInspector.whl and LastPart.whl and LastGroup.whl and LastAxis.whl { }
+
+** which component's tab is open (0 is Transform) and for which Key, the Key and component right-clicked, and the
+** choice being picked from a menu (its Key, component and row)
+.Inspect = Key.whl and Tab.whl and MenuKey.whl and MenuPart.whl and Picking.tog and PickKey.whl and PickPart.whl
+and PickRow.whl { }
 
 ** an inspector's size when it comes with a Hierarchy anddd the room between them
 InspectorW = 300.0
@@ -1637,11 +1678,11 @@ ZColor = dec{4} {{0.353, 0.557, 0.878, 1.0}} ** #5a8ee0
 
 **  how much a number changes for each point the mouse moves
 MoveStep = 0.01
-** how far in a number's words start when its being typed in
-NumberTextIn = 22.0
-
 TurnStep = 0.5
 FineStep = 0.1
+
+** how far in a number's words start when its being typed in
+NumberTextIn = 22.0
 
 **adds a hierarchy at x, y with its inspector already on its left and routed into it 
 on[AddHierarchy](x.dec, y.dec) > whl {
@@ -1651,6 +1692,7 @@ on[AddHierarchy](x.dec, y.dec) > whl {
     [!Route(.Canvas.Made, hierarchy)]
     hierarchy > Return
 }
+
 ** closes a panel..
 on[ClosePanel](id.whl) {
     [!PanelWithId(id)] > at
@@ -1660,16 +1702,14 @@ on[ClosePanel](id.whl) {
         for each k in 1 to .Canvas.Routes.Count {
             if .Canvas.Routes{k}.To(id) { .Canvas.Routes{k}.From > inspectors }
         }
-        for each k in 1 to inspectors.Count {
-            [!ClosePanel(inspectors{k})] 
-        }
+        for each k in 1 to inspectors.Count { [!ClosePanel(inspectors{k})] }
     }
     [!Unroute(id)]
     [!DeleteHolder(id)]
-     List[Panel] > gone
+    List[Panel] > gone
     .Canvas.Panels{[!PanelWithId(id)]} > gone
     **^^gets taken out of the canvas into the list to be thrown away
-    }
+}
 
 ** the key (or folder) an inspector shows
 on[InspectedItem](id.whl) > whl {
@@ -1688,23 +1728,44 @@ on[RowOf](item.Item, group.whl) > dec{3} {
     if group(2) { item.Turn > Return }
     item.Size > Return
 }
-on[AxisOf](v.dec{3}, axis.whl) > dec { 
+on[AxisOf](v.dec{3}, axis.whl) > dec {
     if axis(1) { v.X > Return }
     if axis(2) { v.Y > Return }
     v.Z > Return
+}
+
+** three numbers with one of them changed
+on[WithAxis](v.dec{3}, axis.whl, n.dec) > dec{3} {
+    if axis(1) { dec{3} {{n, v.Y, v.Z}} > Return }
+    if axis(2) { dec{3} {{v.X, n, v.Z}} > Return }
+    dec{3} {{v.X, v.Y, n}} > Return
 }
 
 **sets one number of a Key's transform 
 on[SetNumber](id.whl, group.whl, axis.whl, n.dec) {
     [!ItemAt(id)] > at
     if at(0) { Return }
-    [!RowOf(.World.Items{at}, group)] > v
-    if axis(1) { dec{3} {{n, v.Y, v.Z}} > v }
-    if axis(2) { dec{3} {{v.X, n, v.Z}} > v }
-    if axis(3) { dec{3} {{v.X, v.Y, n}} > v }
+    [!WithAxis([!RowOf(.World.Items{at}, group)], axis, n)] > v
     if group(1) { v > .World.Items{at}.Pos }
     if group(2) { v > .World.Items{at}.Turn }
     if group(3) { v > .World.Items{at}.Size }
+}
+
+** one number of a Key: of its Transform (part 0) or of one of its components
+on[ValueOf](id.whl, part.whl, group.whl, axis.whl) > dec {
+    .World.Items{[!ItemAt(id)]} > item
+    if part(0) { [!AxisOf([!RowOf(item, group)], axis)] > Return }
+    [!AxisOf(item.Comps{part}.Values{group}, axis)] > Return
+}
+on[SetValue](id.whl, part.whl, group.whl, axis.whl, n.dec) {
+    if part(0) {
+        [!SetNumber(id, group, axis, n)]
+        Return
+    }
+    [!ItemAt(id)] > at
+    if at(0) { Return }
+    [!WithAxis(.World.Items{at}.Comps{part}.Values{group}, axis, n)] > v
+    v > .World.Items{at}.Comps{part}.Values{group}
 }
 
 **puts a Key's transform back
@@ -1716,9 +1777,47 @@ on[ResetTransform](id.whl) {
     dec{3} {{1.0, 1.0, 1.0}} > .World.Items{at}.Size
 }
 
+** the catalog's kind for a Key's nth component
+on[KindOfPart](item.Item, n.whl) > PartKind {
+    .Catalog.Kinds{[!KindAt(item.Comps{n}.Kind)]} > Return
+}
+
+** the tab open for Key id: 0 is Transform, n its nth component (Transform for a newly shown Key, or a tab that's gone)
+on[OpenTab](id.whl) > whl {
+    if not .Inspect.Key(id) { 0 > Return }
+    if .Inspect.Tab(>.World.Items{[!ItemAt(id)]}.Comps.Count) { 0 > Return }
+    .Inspect.Tab > Return
+}
+on[ShowTab](id.whl, tab.whl) {
+    id > .Inspect.Key
+    tab > .Inspect.Tab
+}
+
+** how many rows a tab has: Transform's three, or a component's settings
+on[RowsOf](item.Item, tab.whl) > whl {
+    if tab(0) { 3 > Return }
+    [!KindOfPart(item, tab)].Fields.Count > Return
+}
+
+** a tab's title, counting from 1: Transform, then the Key's components, then +
+on[TabTitle](item.Item, t.whl) > text {
+    if t(1) { "Transform" > Return }
+    if t(>item.Comps.Count + 1) { "+" > Return }
+    item.Comps{t - 1}.Kind > Return
+}
+on[TabWidth](item.Item, t.whl) > dec {
+    if t(>item.Comps.Count + 1) { TabRowH + 4.0 > Return }
+    [!TextWidth([!TabTitle(item, t)])] + TabPad * 2.0 > Return
+}
+
 ** where things sit in the inspector 
 on[InspectTop](p.Panel) > dec {
     p.Y + TitleHeight + BorderSize * 2.0 + InspectPad > Return
+}
+on[TabBox](p.Panel, item.Item, t.whl) > Panel {
+    p.X + InspectPad > x
+    for each k in 1 to t - 1 { x + [!TabWidth(item, k)] + TabGap > x }
+    Panel { X{{x}} Y{{[!InspectTop(p)] + HeaderH}} W{{[!TabWidth(item, t)]}} H{{TabRowH}} } > Return
 }
 on[RowY](p.Panel, group.whl) > dec {
     [!InspectTop(p)] + HeaderH + TabRowH + RowGap + dec {{group - 1}} * (LabelH + NumberH + RowGap) > Return
@@ -1727,9 +1826,12 @@ on[NumberBox](p.Panel, group.whl, axis.whl) > Panel {
     (p.W - InspectPad * 2.0 - NumberGap * 2.0) / 3.0 > w
     Panel { X{{p.X + InspectPad + dec {{axis - 1}} * (w + NumberGap)}} Y{{[!RowY(p, group)] + LabelH}} W{{w}} H{{NumberH}} } > Return
 }
-on[ResetBox](p.Panel) > Panel {
+on[ChoiceBox](p.Panel, group.whl) > Panel {
+    Panel { X{{p.X + InspectPad}} Y{{[!RowY(p, group)] + LabelH}} W{{p.W - InspectPad * 2.0}} H{{NumberH}} } > Return
+}
+on[ResetBox](p.Panel, rows.whl) > Panel {
     (p.W - InspectPad * 2.0 - NumberGap) / 2.0 > w
-    Panel { X{{p.X + p.W - InspectPad - w}} Y{{[!RowY(p, 4)]}} W{{w}} H{{NumberH}} } > Return
+    Panel { X{{p.X + p.W - InspectPad - w}} Y{{[!RowY(p, rows + 1)]}} W{{w}} H{{NumberH}} } > Return
 }
 
 **whether a place is inside a box 
@@ -1737,34 +1839,77 @@ on[Inside](x.dec, y.dec, box.Panel) > tog {
     not x(<box.X) and not x(>box.X + box.W) and not y(<box.Y) and not y(>box.Y + box.H) > Return
 }
 
+** the tab under the mouse, counting from 1 (0 for none)
+on[InspectorTabAt](p.Panel, item.Item, mx.dec, my.dec) > whl {
+    0 > found
+    for each t in 1 to item.Comps.Count + 2 {
+        if [!Inside(mx, my, [!TabBox(p, item, t)])] { t > found }
+    }
+    found > Return
+}
+
 ** a press in an inspector's body
-on[PressInspector](p.Panel, mx.dec, my.dec, screenX.dec, double.tog) {
+on[PressInspector](p.Panel, mx.dec, my.dec, screenX.dec, double.tog, size.dec{2}) {
     [!InspectedItem(p.Id)] > id
     if id(0) { Return }
     .World.Items{[!ItemAt(id)]} > item
     if item.Folder { Return }
-    if [!Inside(mx, my, [!ResetBox(p)])] {
-        [!ResetTransform(id)]
+
+    [!InspectorTabAt(p, item, mx, my)] > t
+    if not t(0) {
+        if t(item.Comps.Count + 2) {
+            [!TabBox(p, item, t)] > plus
+            [!ToScreen(dec{2} {{plus.X, plus.Y + plus.H}})] > at
+            [!OpenAdder(id, at.X, at.Y)]
+        } else {
+            [!ShowTab(id, t - 1)]
+        }
         Return
     }
-    for each group in 1 to 3 {
-        for each axis in 1 to 3 {
-            if [!Inside(mx, my, [!NumberBox(p, group, axis)])] {
-                ** a double click on the same number as the last press types it.. otherwise a press drags it
-                .Scrub.LastInspector(p.Id) and .Scrub.LastGroup(group) and .Scrub.LastAxis(axis) > same
-                if double and same {
-                    [!StartNumberEdit(p.Id, id, group, axis, [!AxisOf([!RowOf(item, group)], axis)])]
-                } else {
-                    p.Id > .Scrub.Inspector
-                    id > .Scrub.Key
-                    group > .Scrub.Group
-                    axis > .Scrub.Axis
-                    screenX > .Scrub.FromX
-                    [!AxisOf([!RowOf(item, group)], axis)] > .Scrub.Start
+
+    [!OpenTab(id)] > tab
+    [!RowsOf(item, tab)] > rows
+    if [!Inside(mx, my, [!ResetBox(p, rows)])] {
+        if tab(0) { [!ResetTransform(id)] } else { [!ResetPart(id, tab)] }
+        Return
+    }
+    for each group in 1 to rows {
+        FieldNumbers > holds
+        MoveStep > step
+        if tab(0) and group(2) { TurnStep > step }
+        if not tab(0) {
+            [!KindOfPart(item, tab)].Fields{group} > field
+            field.Holds > holds
+            field.Step > step
+        }
+        if holds(FieldChoice) {
+            [!ChoiceBox(p, group)] > box
+            if [!Inside(mx, my, box)] {
+                [!ToScreen(dec{2} {{box.X, box.Y + box.H}})] > at
+                [!OpenPick(id, tab, group, at.X, at.Y, size)]
+            }
+        } else {
+            for each axis in 1 to 3 {
+                if [!Inside(mx, my, [!NumberBox(p, group, axis)])] {
+                    ** a double click on the same number as the last press types it.. otherwise a press drags it
+                    .Scrub.LastInspector(p.Id) and .Scrub.LastPart(tab) and .Scrub.LastGroup(group) and .Scrub.LastAxis(axis) > same
+                    if double and same {
+                        [!StartNumberEdit(p.Id, id, tab, group, axis, [!ValueOf(id, tab, group, axis)])]
+                    } else {
+                        p.Id > .Scrub.Inspector
+                        id > .Scrub.Key
+                        tab > .Scrub.Part
+                        group > .Scrub.Group
+                        axis > .Scrub.Axis
+                        step > .Scrub.Step
+                        screenX > .Scrub.FromX
+                        [!ValueOf(id, tab, group, axis)] > .Scrub.Start
+                    }
+                    p.Id > .Scrub.LastInspector
+                    tab > .Scrub.LastPart
+                    group > .Scrub.LastGroup
+                    axis > .Scrub.LastAxis
                 }
-                p.Id > .Scrub.LastInspector
-                group > .Scrub.LastGroup
-                axis > .Scrub.LastAxis
             }
         }
     }
@@ -1772,13 +1917,29 @@ on[PressInspector](p.Panel, mx.dec, my.dec, screenX.dec, double.tog) {
 
 ** one frame of dragging a number.. changes by how far the mouse has moved across the window 
 on[DragScrub](screen.Pointer) {
-    MoveStep > step
-    if .Scrub.Group(2) { TurnStep > step }
+    .Scrub.Step > step
     if screen.Shift { step * FineStep > step }
-    if screen.Down { [!SetNumber(.Scrub.Key, .Scrub.Group, .Scrub.Axis, .Scrub.Start + (screen.X - .Scrub.FromX) * step)] }
+    if screen.Down { [!SetValue(.Scrub.Key, .Scrub.Part, .Scrub.Group, .Scrub.Axis, .Scrub.Start + (screen.X - .Scrub.FromX) * step)] }
     [!ShowCursor(CursorEW)]
     **stops when the button comes up
     if screen.Released or not screen.Down { 0 > .Scrub.Key }
+}
+
+** opens a choice's menu under its box: picking one sets it
+on[OpenPick](id.whl, part.whl, row.whl, x.dec, y.dec, size.dec{2}) {
+    .World.Items{[!ItemAt(id)]} > item
+    [!ShowMenu([!KindOfPart(item, part)].Fields{row}.Choices, 0, x, y, size)]
+    true > .Inspect.Picking
+    id > .Inspect.PickKey
+    part > .Inspect.PickPart
+    row > .Inspect.PickRow
+}
+on[PickChoice](choice.text) {
+    .World.Items{[!ItemAt(.Inspect.PickKey)]} > item
+    [!KindOfPart(item, .Inspect.PickPart)].Fields{.Inspect.PickRow}.Choices > choices
+    for each c in 1 to choices.Count {
+        if choices{c}(choice) { [!SetValue(.Inspect.PickKey, .Inspect.PickPart, .Inspect.PickRow, 1, dec {{c - 1}})] }
+    }
 }
 
 ** a number as text, to 2 decimal places
@@ -1857,6 +2018,16 @@ on[AddNumber_ui](box.Panel, axis.whl, n.dec, held.tog, typing.tog) {
     [!AddText_ui(words, box.X + box.W - 7.0 - [!TextWidth(words)], textY, TextColor)]
 }
 
+** adds a choice's box: what's chosen on the left, a small arrow on the right
+on[AddChoice_ui](box.Panel, words.text) {
+    [!AddCutBox_ui(box.X, box.Y, box.W, box.H, NumberCut, NumberColor)]
+    [!AddCutOutline_ui(box.X, box.Y, box.W, box.H, NumberCut, BorderColor)]
+    [!AddText_ui(words, box.X + 10.0, box.Y + (box.H - [!LineHeight]) / 2.0, TextColor)]
+    box.X + box.W - 16.0 > ax
+    box.Y + box.H / 2.0 - 2.0 > ay
+    [!AddTriangle_ui(dec{2} {{ax, ay}}, dec{2} {{ax + 8.0, ay}}, dec{2} {{ax + 4.0, ay + 4.5}}, DimTextColor, DimTextColor, DimTextColor)]
+}
+
 ** adds a button
 on[AddButton_ui](box.Panel, title.text) {
     [!AddCutBox_ui(box.X, box.Y, box.W, box.H, NumberCut, TitleTopColor)]
@@ -1891,36 +2062,57 @@ on[AddInspector_ui](p.Panel) {
     [!AddText_ui(path, p.X + p.W - InspectPad - [!TextWidth(path)], nameY, DimTextColor)]
 
     **the tabs
-    top + HeaderH > tabY
-    [!TextWidth("Transform")] + TabPad * 2.0 > tabW
-    [!AddSmallTab_ui(left, tabY, tabW, "Transform", true)]
-    [!AddSmallTab_ui(left + tabW + TabGap, tabY, TabRowH + 4.0, "+", false)]
-    [!AddBox_ui(left, tabY + TabRowH, p.W - InspectPad * 2.0, BorderSize, [!Fade(AccentColor, 0.5)])]
+    [!OpenTab(id)] > tab
+    for each t in 1 to item.Comps.Count + 2 {
+        [!TabBox(p, item, t)] > box
+        [!AddSmallTab_ui(box.X, box.Y, box.W, [!TabTitle(item, t)], t(tab + 1))]
+    }
+    [!AddBox_ui(left, top + HeaderH + TabRowH, p.W - InspectPad * 2.0, BorderSize, [!Fade(AccentColor, 0.5)])]
 
     **transform 
     List[text] > labels
     "POSITION" > labels
     "ROTATION" > labels
     "SCALE" > labels
-    for each group in 1 to 3 {
-        [!AddText_ui(labels{group}, left, [!RowY(p, group)], DimTextColor)]
-        [!RowOf(item, group)] > v
-        for each axis in 1 to 3 {
-            .Scrub.Key(id) and .Scrub.Inspector(p.Id) and .Scrub.Group(group) and .Scrub.Axis(axis) > held
-            .Edit.Open and .Edit.For(EditNumber) and .Edit.Inspector(p.Id) and .Edit.Target(id) and .Edit.Group(group) and .Edit.Axis(axis) > typing
-            [!AddNumber_ui([!NumberBox(p, group, axis)], axis, [!AxisOf(v, axis)], held, typing)]
+    [!RowsOf(item, tab)] > rows
+    for each group in 1 to rows {
+        FieldNumbers > holds
+        "" > label
+        Field { } > field
+        dec{3} {{0.0, 0.0, 0.0}} > v
+        if tab(0) {
+            labels{group} > label
+            [!RowOf(item, group)] > v
+        } else {
+            [!KindOfPart(item, tab)].Fields{group} > field
+            field.Name.Upper > label
+            field.Holds > holds
+            item.Comps{tab}.Values{group} > v
+        }
+        [!AddText_ui(label, left, [!RowY(p, group)], DimTextColor)]
+        if holds(FieldChoice) {
+            [!AddChoice_ui([!ChoiceBox(p, group)], field.Choices{whl {{v.X}} + 1})]
+        } else {
+            for each axis in 1 to 3 {
+                .Scrub.Key(id) and .Scrub.Inspector(p.Id) and .Scrub.Part(tab) and .Scrub.Group(group) and .Scrub.Axis(axis) > held
+                .Edit.Open and .Edit.For(EditNumber) and .Edit.Inspector(p.Id) and .Edit.Target(id) and .Edit.Part(tab) and .Edit.Group(group) and .Edit.Axis(axis) > typing
+                [!AddNumber_ui([!NumberBox(p, group, axis)], axis, [!AxisOf(v, axis)], held, typing)]
+            }
         }
     }
-    [!AddButton_ui([!ResetBox(p)], "Reset")]
+    [!AddButton_ui([!ResetBox(p, rows)], "Reset")]
 }
+
 ** starts typing one of an Inspector's numbers
-on[StartNumberEdit](inspector.whl, id.whl, group.whl, axis.whl, n.dec) {
+on[StartNumberEdit](inspector.whl, id.whl, part.whl, group.whl, axis.whl, n.dec) {
     [!StartEdit([!NumberText(n)], id)]
     EditNumber > .Edit.For
     inspector > .Edit.Inspector
+    part > .Edit.Part
     group > .Edit.Group
     axis > .Edit.Axis
 }
+
 ** what finished words do
 on[FinishEdit] {
     if .Edit.For(EditName) { [!RenameItem(.Edit.Target, .Edit.Words)] }
@@ -1929,6 +2121,171 @@ on[FinishEdit] {
         dec.From(words) > n else(why) {
             Return
         }
-        [!SetNumber(.Edit.Target, .Edit.Group, .Edit.Axis, n)]
+        [!SetValue(.Edit.Target, .Edit.Part, .Edit.Group, .Edit.Axis, n)]
+    }
+}
+
+** ---- the component list: what an Inspector's + tab opens (categories on the left, the hovered category's
+** components on the right, a search box on top) ----
+
+** whether it's open, the Key it adds to, where it is (in the window's points), the category shown, the component
+** under the mouse, and the search's words
+.Adder = Open.tog and Key.whl and X.dec and Y.dec and Category.whl and Hover.whl and Search.text { }
+
+** its width, where its two columns split, a row's height and the room around things
+AdderW = 320.0
+AdderSplit = 130.0
+AdderRow = 24.0
+AdderPad = 8.0
+
+** the components it lists (their places in the catalog): the search's matches from every category, or else the
+** shown category's
+on[AdderList] > List[whl] {
+    List[whl] > shown
+    .Adder.Search.Lower > want
+    for each k in 1 to .Catalog.Kinds.Count {
+        .Catalog.Kinds{k} > kind
+        if want.Count(0) {
+            if kind.Category(.Catalog.Categories{.Adder.Category}) { k > shown }
+        } else {
+            if kind.Name.Lower has want { k > shown }
+        }
+    }
+    shown > Return
+}
+
+** how tall it is: room for every category, or for the list if that's longer
+on[AdderHeight] > dec {
+    .Catalog.Categories.Count > rows
+    [!AdderList] > shown
+    if shown.Count(>rows) { shown.Count > rows }
+    AdderPad * 3.0 + AdderRow + dec {{rows}} * AdderRow > Return
+}
+
+** opens and closes it (typing goes to its search while it's open)
+on[OpenAdder](id.whl, x.dec, y.dec) {
+    true > .Adder.Open
+    id > .Adder.Key
+    x > .Adder.X
+    y > .Adder.Y
+    1 > .Adder.Category
+    0 > .Adder.Hover
+    "" > .Adder.Search
+    [!StartTyping]
+}
+on[CloseAdder] {
+    false > .Adder.Open
+    [!StopTyping]
+}
+
+** one frame of the component list: hovering a category shows its components, a click on one adds it (and opens
+** its tab), typing searches (Enter adds the first match), and a click outside or Escape closes it
+on[UpdateAdder](mouse.Pointer, size.dec{2}) {
+    [!ReadTyping] > keys
+    if keys.Cancel {
+        [!CloseAdder]
+        Return
+    }
+    if not keys.Words.Count(0) { "{.Adder.Search}{keys.Words}" > .Adder.Search }
+    for each k in 1 to keys.Back {
+        if not .Adder.Search.Count(0) { [!Piece(.Adder.Search, 1, .Adder.Search.Count - 1)] > .Adder.Search }
+    }
+
+    ** kept inside the window
+    [!AdderHeight] > h
+    if .Adder.X(>size.X - AdderW) { size.X - AdderW > .Adder.X }
+    if .Adder.Y(>size.Y - h) { size.Y - h > .Adder.Y }
+
+    ** what's under the mouse
+    .Adder.Y + AdderPad * 2.0 + AdderRow > listY
+    0 > .Adder.Hover
+    [!AdderList] > shown
+    if not mouse.Y(<listY) {
+        whl {{(mouse.Y - listY) / AdderRow}} + 1 > row
+        if not mouse.X(<.Adder.X) and mouse.X(<.Adder.X + AdderSplit) and .Adder.Search.Count(0) {
+            if not row(>.Catalog.Categories.Count) {
+                row > .Adder.Category
+                [!AdderList] > shown
+            }
+        }
+        if not mouse.X(<.Adder.X + AdderSplit) and mouse.X(<.Adder.X + AdderW) {
+            if not row(>shown.Count) { row > .Adder.Hover }
+        }
+    }
+    [!ShowCursor(CursorArrow)]
+
+    ** what gets added: the one clicked, or with Enter the first one listed
+    0 > pick
+    if mouse.Pressed and not .Adder.Hover(0) { shown{.Adder.Hover} > pick }
+    if keys.Done {
+        for each j in 1 to shown.Count {
+            if pick(0) { shown{j} > pick }
+        }
+    }
+    if not pick(0) {
+        [!AddPart(.Adder.Key, pick)] > part
+        [!ShowTab(.Adder.Key, part)]
+        [!CloseAdder]
+        Return
+    }
+    not mouse.X(<.Adder.X) and not mouse.X(>.Adder.X + AdderW) and not mouse.Y(<.Adder.Y) and not mouse.Y(>.Adder.Y + h) > inside
+    if (mouse.Pressed and not inside) or mouse.RightPressed { [!CloseAdder] }
+}
+
+** adds the component list (in the window's points, over everything but the menu)
+on[AddAdder_ui] {
+    if not .Adder.Open { Return }
+    [!AdderHeight] > h
+    .Adder.X > x
+    .Adder.Y > y
+    [!AddCutBox_ui(x, y, AdderW, h, MenuCut, BorderColor)]
+    [!AddCutBox_ui(x + BorderSize, y + BorderSize, AdderW - BorderSize * 2.0, h - BorderSize * 2.0, MenuCut - BorderSize * (Slant - 1.0), PanelColor)]
+
+    ** the search box: its words and a caret, or a dim hint
+    x + AdderPad > boxX
+    y + AdderPad > boxY
+    AdderW - AdderPad * 2.0 > boxW
+    [!AddBox_ui(boxX, boxY, boxW, AdderRow, TitleLineColor)]
+    BorderColor > edge
+    if not .Adder.Search.Count(0) { AccentColor > edge }
+    [!AddCutOutline_ui(boxX, boxY, boxW, AdderRow, 0.0, edge)]
+    boxY + (AdderRow - [!LineHeight]) / 2.0 > textY
+    if .Adder.Search.Count(0) {
+        [!AddText_ui("Search components", boxX + 8.0, textY, DimTextColor)]
+    } else {
+        [!AddText_ui(.Adder.Search, boxX + 8.0, textY, TextColor)]
+        [!AddBox_ui(boxX + 8.0 + [!TextWidth(.Adder.Search)] + 1.0, boxY + 4.0, CaretW, AdderRow - 8.0, TextColor)]
+    }
+
+    ** the categories, with how many each has (dim while searching), and a line between the columns
+    y + AdderPad * 2.0 + AdderRow > listY
+    [!AddBox_ui(x + AdderSplit, listY, BorderSize, h - (listY - y) - AdderPad, BorderColor)]
+    for each c in 1 to .Catalog.Categories.Count {
+        listY + dec {{c - 1}} * AdderRow > rowY
+        rowY + (AdderRow - [!LineHeight]) / 2.0 > wordsY
+        .Catalog.Categories{c} > name
+        TextColor > words
+        if not .Adder.Search.Count(0) { DimTextColor > words }
+        if c(.Adder.Category) and .Adder.Search.Count(0) {
+            [!AddBox_ui(x + BorderSize, rowY, AdderSplit - BorderSize, AdderRow, [!Fade(AccentColor, 0.22)])]
+            [!AddBox_ui(x + BorderSize, rowY, AccentSize, AdderRow, AccentColor)]
+        }
+        [!AddText_ui(name, x + 12.0, wordsY, words)]
+        "{[!CountIn(name)]}" > count
+        [!AddText_ui(count, x + AdderSplit - 8.0 - [!TextWidth(count)], wordsY, DimTextColor)]
+    }
+
+    ** the components, lit under the mouse
+    [!AdderList] > shown
+    for each j in 1 to shown.Count {
+        .Catalog.Kinds{shown{j}} > kind
+        listY + dec {{j - 1}} * AdderRow > rowY
+        DimTextColor > mark
+        if j(.Adder.Hover) {
+            [!AddBox_ui(x + AdderSplit + BorderSize, rowY, AdderW - AdderSplit - BorderSize * 2.0, AdderRow, [!Fade(AccentColor, 0.22)])]
+            AccentColor > mark
+        }
+        [!AddPort_ui(x + AdderSplit + 14.0, rowY + AdderRow / 2.0, mark)]
+        [!AddText_ui(kind.Name, x + AdderSplit + 26.0, rowY + (AdderRow - [!LineHeight]) / 2.0, TextColor)]
     }
 }
