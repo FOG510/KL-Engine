@@ -86,4 +86,5 @@ key run           # builds and runs
 
 ## License
 
-Source available 
+Source available under the [PolyForm Shield License 1.0.0][LICENSE]. 
+You can use, change and share it, including in commercial games, but not to make a product that competes with Klang Engine.
