@@ -25,6 +25,7 @@ The editor is a blank canvas. You build your workspace out of panels and route t
   Several Hierarchies can feed one Editor. Adding a Hierarchy brings its Inspector already routed.
 - **Inspector:** shows the selected Key: its Transform (drag a number to change it, double-click to
   type one) and its components, one tab each.
+- **Components:** each Key can have components, added from the Inspector's **+** tab (a searchable     list grouped by category). Each component gets its own tab next to Transform. Components are being added one at a time, starting with **Shape** (cube, sphere, plane, cylinder, capsule or cone, with a size).
   
 ## Under the hood
 
