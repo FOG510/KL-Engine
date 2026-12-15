@@ -675,7 +675,7 @@ on[CanvasLow](size.dec{2}) > dec{2} {
 
 ** one frame of zooming and moving around
 on[ZoomAndPan](mouse.Pointer, size.dec{2}) {
-    if mouse.Alt and not mouse.WheelY(0.0) {
+    if not mouse.WheelY(0.0) {
         mouse.X / .Canvas.Zoom + .Canvas.PanX > atX
         mouse.Y / .Canvas.Zoom + .Canvas.PanY > atY
         .Canvas.Zoom * (1.0 + mouse.WheelY * ZoomStep) > zoom
@@ -684,10 +684,6 @@ on[ZoomAndPan](mouse.Pointer, size.dec{2}) {
         zoom > .Canvas.Zoom
         atX - mouse.X / zoom > .Canvas.PanX
         atY - mouse.Y / zoom > .Canvas.PanY
-    }
-    if not mouse.Alt {
-        .Canvas.PanX - mouse.WheelX * PanStep / .Canvas.Zoom > .Canvas.PanX
-        .Canvas.PanY - mouse.WheelY * PanStep / .Canvas.Zoom > .Canvas.PanY
     }
     if mouse.MiddleDown {
         .Canvas.PanX - (mouse.X - .Canvas.LastX) / .Canvas.Zoom > .Canvas.PanX
